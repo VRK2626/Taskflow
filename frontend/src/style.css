@@ -1,0 +1,11 @@
+:root{font-family:"Segoe UI",system-ui,sans-serif;color:#172a3a;background:#eef3f4}
+body{margin:0}main{max-width:860px;margin:auto;padding:24px 16px}
+header,li,.filters,.actions{display:flex;gap:8px;flex-wrap:wrap}header,li{justify-content:space-between;align-items:center}
+dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));background:#172a3a;color:#fff;border-radius:8px;padding:8px}
+dl div{padding:8px}dd{margin:0;font-size:2rem}.overdue dd{color:#ffb4a2}
+input,select,textarea,button{font:inherit;padding:7px 10px;border:1px solid #9bb0b8;border-radius:4px;background:#fff;color:inherit}
+button{cursor:pointer}header button,.panel button:not([type=button]){background:#08665c;color:#fff}
+.panel{background:#fff;padding:16px;border-radius:8px;margin-bottom:16px}label{display:grid;margin-bottom:10px}
+.filters input{flex:1}ul{list-style:none;padding:0}
+li{background:#fff;padding:12px 16px;margin-bottom:8px;border-left:6px solid #9bb0b8}li.high{border-color:#c2412d}li.medium{border-color:#d69e00}
+li>div:first-child{flex:1;min-width:220px;overflow-wrap:anywhere}h3,li p{margin:0 0 4px}.error{color:#b42318}
