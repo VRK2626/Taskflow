@@ -57,11 +57,13 @@ function TaskForm({ task, users, onSaved, onCancel }) {
   const [form, setForm] = useState(() => Object.fromEntries(Object.keys(EMPTY).map(k => [k, task[k] ?? EMPTY[k]])))
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const today = new Date().toLocaleDateString('en-CA')
   const set = (k, v) => setForm({ ...form, [k]: v })
   const field = name => ({ value: form[name], onChange: e => set(name, e.target.value) })
   async function save(e) {
     e.preventDefault()
     if (!form.title.trim()) return setError('Enter a title.')
+    if (form.due_date && form.due_date < today && form.due_date !== task.due_date) return setError('Due date cannot be in the past.')
     setBusy(true)
     try {
       await api(task.id ? `/tasks/${task.id}` : '/tasks', task.id ? 'PATCH' : 'POST',
@@ -80,9 +82,8 @@ function TaskForm({ task, users, onSaved, onCancel }) {
       <label>Progress: {form.progress}%<input type="range" min="0" max="100" step="5" {...field('progress')} /></label>
       <label>Status<select {...field('status')}>{options(STATUS)}</select></label>
       <label>Priority<select {...field('priority')}>{options(PRIORITY)}</select></label>
-      <label>Due date<input type="date" {...field('due_date')} /></label>
+      <label>Due date<input type="date" min={today} {...field('due_date')} /></label>
       {error && <p className="error" role="alert">{error}</p>}
-      <p className="note">* Title is mandatory. A due date cannot be in the past.</p>
       <div className="footer"><button className="draft" type="button" onClick={onCancel}>Cancel</button><button className="submit" disabled={busy}>Save Task</button></div>
     </form>
   )
@@ -132,17 +133,17 @@ function TaskBoard() {
       {error && <p className="error" role="alert">{error} <button onClick={reload}>Retry</button></p>}
       {!tasks ? !error && <p>Loading tasks…</p> : !tasks.length ? <p>No tasks found. Create one or change the filters.</p> :
         <div className="tablewrap"><table>
-          <thead><tr><th>Area</th><th>Category</th><th className="task">Task</th><th>Assignees</th><th>Due Date</th><th>Progress</th><th>Status</th><th>Priority</th><th className="task">Latest Update</th><th></th></tr></thead>
+          <thead><tr><th>Category</th><th>Area</th><th className="task">Task</th><th>Assignees</th><th>Due Date</th><th>Progress</th><th>Status</th><th>Priority</th><th className="task">Latest Update</th><th></th></tr></thead>
           <tbody>{tasks.map(t => (
             <React.Fragment key={t.id}>
               <tr>
-                <td>{t.areas.length ? t.areas.map(a => <span key={a} className="tag">{cap(a)}</span>) : '-'}</td>
                 <td>{t.category ? cap(t.category) : '-'}</td>
+                <td>{t.areas.length ? t.areas.map(a => <span key={a} className="tag">{cap(a)}</span>) : '-'}</td>
                 <td className="task"><b>{t.title}</b>{t.description && <p>{t.description}</p>}</td>
                 <td>{t.assignees.length ? t.assignees.join(', ') : 'Unassigned'}</td>
                 <td className={t.due_date && t.due_date < today && t.status !== 'done' ? 'error' : ''}>{t.due_date || '-'}</td>
                 <td><div className="bar"><i style={{ width: t.progress + '%' }} /></div>{t.progress}%</td>
-                <td><select className={'st ' + t.status} aria-label={`Status of ${t.title}`} value={t.status} onChange={e => act(`/tasks/${t.id}`, 'PATCH', { status: e.target.value })}>{options(STATUS)}</select></td>
+                <td className={'st ' + t.status}><select aria-label={`Status of ${t.title}`} value={t.status} onChange={e => act(`/tasks/${t.id}`, 'PATCH', { status: e.target.value })}>{options(STATUS)}</select></td>
                 <td><span className={'tag ' + t.priority}>{PRIORITY[t.priority]}</span></td>
                 <td className="task latest"><p title={t.latest_update || ''}>{t.latest_update || 'No updates yet'}</p><button className="link" onClick={() => setOpen(open === t.id ? null : t.id)}>Updates ({t.comment_count})</button></td>
                 <td className="actions">
