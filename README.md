@@ -35,3 +35,6 @@ Open http://localhost:5173.
 
 ## Limitations
 No login or user accounts (assignee is free text), no pagination, no automated frontend tests.
+
+## Login
+Open the app and use **Sign Up** to create an account, then **Sign In**. All task routes need a token. Optional: set the `TASKFLOW_SECRET` environment variable before starting the backend.
