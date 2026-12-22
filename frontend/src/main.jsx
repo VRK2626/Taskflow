@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import { api, auth } from './api'
-import Login from './Login'
+import { api } from './api'
 import './style.css'
 
 const STATUS = { yet_to_start: 'Yet To Start', in_progress: 'In Progress', ready_to_deploy: 'Ready to Deploy', on_hold: 'On-Hold', done: 'Done' }
@@ -15,12 +14,18 @@ const options = o => Object.entries(o).map(([v, l]) => <option key={v} value={v}
 const list = a => a.map(v => <option key={v} value={v}>{cap(v)}</option>)
 const ph = text => <option value="" disabled hidden>{text}</option>
 
-function MultiSelect({ label, options, value, onChange }) {
+function MultiSelect({ label, options, value, onChange, allowNew }) {
+  const [draft, setDraft] = useState('')
+  const add = () => { const n = draft.trim(); if (n && !value.includes(n)) onChange([...value, n]); setDraft('') }
   const toggle = o => onChange(value.includes(o) ? value.filter(v => v !== o) : [...value, o])
   return (
     <details className="ms">
       <summary className={value.length ? '' : 'ph'}>{value.length ? value.map(cap).join(', ') : label}</summary>
       <div>{options.map(o => <label key={o}><input type="checkbox" checked={value.includes(o)} onChange={() => toggle(o)} />{cap(o)}</label>)}</div>
+      {allowNew && <div className="addname">
+        <input placeholder="Add a name" maxLength="60" value={draft} onChange={e => setDraft(e.target.value)} onKeyDown={e => e.key === 'Enter' && (e.preventDefault(), add())} />
+        <button type="button" onClick={add}>Add</button>
+      </div>}
     </details>
   )
 }
@@ -28,18 +33,19 @@ function MultiSelect({ label, options, value, onChange }) {
 function Updates({ task, onChange }) {
   const [items, setItems] = useState(null)
   const [text, setText] = useState('')
+  const [author, setAuthor] = useState(() => { try { return localStorage.getItem('taskflow_author') || '' } catch { return '' } })
   const [error, setError] = useState('')
   const load = useCallback(() => api(`/tasks/${task.id}/comments`).then(setItems).catch(e => setError(e.message)), [task.id])
   useEffect(() => { load() }, [load])
   async function add(e) {
     e.preventDefault()
-    if (!text.trim()) return setError('Write an update first.')
-    try { await api(`/tasks/${task.id}/comments`, 'POST', { text }); setText(''); setError(''); load(); onChange() }
+    if (!author.trim() || !text.trim()) return setError('Enter your name and an update.')
+    try { await api(`/tasks/${task.id}/comments`, 'POST', { author: author.trim(), text }); try { localStorage.setItem('taskflow_author', author.trim()) } catch { /* storage unavailable */ } setText(''); setError(''); load(); onChange() }
     catch (err) { setError(err.message) }
   }
   return (
     <div className="updates">
-      <form onSubmit={add}><input placeholder="Add today's update" maxLength="1000" value={text} onChange={e => setText(e.target.value)} /><button className="submit">Post</button></form>
+      <form onSubmit={add}><input placeholder="Your name" maxLength="60" value={author} onChange={e => setAuthor(e.target.value)} /><input placeholder="Add today's update" maxLength="1000" value={text} onChange={e => setText(e.target.value)} /><button className="submit">Post</button></form>
       {error && <p className="error" role="alert">{error}</p>}
       {items?.map(c => <p key={c.id}><b>{c.author}</b> <small>{new Date(c.created_at).toLocaleString()}</small><br />{c.text}</p>)}
       {items && !items.length && <p>No updates yet.</p>}
@@ -68,7 +74,7 @@ function TaskForm({ task, users, onSaved, onCancel }) {
       <h2>{task.id ? 'Edit task' : 'New task'}</h2>
       <label>Title <i>*</i><input maxLength="120" autoFocus {...field('title')} /></label>
       <label>Description<textarea maxLength="2000" {...field('description')} /></label>
-      <div className="field"><b>Assignees</b><MultiSelect label="Select assignees" options={[...new Set([...users, ...form.assignees])]} value={form.assignees} onChange={v => set('assignees', v)} /></div>
+      <div className="field"><b>Assignees</b><MultiSelect label="Select assignees" options={[...new Set([...users, ...form.assignees])]} value={form.assignees} onChange={v => set('assignees', v)} allowNew /></div>
       <div className="field"><b>Area</b><MultiSelect label="Select area" options={AREAS} value={form.areas} onChange={v => set('areas', v)} /></div>
       <label>Category<select required {...field('category')}>{ph('Category')}{list(CATEGORIES)}</select></label>
       <label>Progress: {form.progress}%<input type="range" min="0" max="100" step="5" {...field('progress')} /></label>
@@ -82,7 +88,7 @@ function TaskForm({ task, users, onSaved, onCancel }) {
   )
 }
 
-function TaskBoard({ user, onLogout }) {
+function TaskBoard() {
   const [tasks, setTasks] = useState(null)
   const [stats, setStats] = useState(null)
   const [filters, setFilters] = useState(NOFILTER)
@@ -93,7 +99,7 @@ function TaskBoard({ user, onLogout }) {
   const [version, setVersion] = useState(0)
   const reload = useCallback(() => setVersion(v => v + 1), [])
 
-  useEffect(() => { api('/users').then(u => setUsers(u.map(x => x.name))).catch(() => {}) }, [])
+  useEffect(() => { api('/people').then(setUsers).catch(() => {}) }, [version])
   useEffect(() => {
     let stale = false
     Promise.all([api('/tasks?' + new URLSearchParams(Object.entries(filters).filter(([, v]) => v))), api('/stats')])
@@ -109,9 +115,9 @@ function TaskBoard({ user, onLogout }) {
   const today = new Date().toLocaleDateString('en-CA')
 
   return (
-    <><div className="topbar"><b className="brand">TaskFlow</b><span>Team Task Management</span><span className="user">{user.name}</span><button onClick={onLogout}>Sign Out</button></div>
+    <><div className="topbar"><b className="brand">TaskFlow</b><span>Team Task Management</span></div>
     <main>
-      <header><h1>Welcome to <em>TaskFlow</em></h1><button className="outline" onClick={() => setEditing({ ...EMPTY, assignees: [user.name] })}>Add New Task</button></header>
+      <header><h1>Welcome to <em>TaskFlow</em></h1><button className="outline" onClick={() => setEditing({ ...EMPTY, assignees: [] })}>Add New Task</button></header>
       {stats && <dl>{Object.entries({ total: 'Total', ...STATUS, overdue: 'Overdue' }).map(([k, l]) =>
         <div key={k} className={k}><dt>{l}</dt><dd>{stats[k]}</dd></div>)}</dl>}
       {editing && <TaskForm users={users} key={editing.id ?? 'new'} task={editing} onCancel={() => setEditing(null)} onSaved={() => { setEditing(null); reload() }} />}
@@ -151,16 +157,4 @@ function TaskBoard({ user, onLogout }) {
   )
 }
 
-function App() {
-  const [user, setUser] = useState(auth.get() ? undefined : null)
-  const logout = useCallback(() => { auth.clear(); setUser(null) }, [])
-  useEffect(() => {
-    window.addEventListener('taskflow:logout', logout)
-    if (auth.get()) api('/auth/me').then(setUser).catch(logout)
-    return () => window.removeEventListener('taskflow:logout', logout)
-  }, [logout])
-  if (user === undefined) return <p className="center">Loading…</p>
-  return user ? <TaskBoard user={user} onLogout={logout} /> : <Login onAuth={setUser} />
-}
-
-createRoot(document.getElementById('root')).render(<App />)
+createRoot(document.getElementById('root')).render(<TaskBoard />)
