@@ -25,14 +25,15 @@ function TaskForm({ task, onSaved, onCancel }) {
   return (
     <form className="panel" onSubmit={save} noValidate>
       <h2>{task.id ? 'Edit task' : 'New task'}</h2>
-      <label>Title<input maxLength="120" autoFocus {...field('title')} /></label>
+      <label>Title <i>*</i><input maxLength="120" autoFocus {...field('title')} /></label>
       <label>Description<textarea maxLength="2000" {...field('description')} /></label>
       <label>Assignee<input maxLength="60" {...field('assignee')} /></label>
       <label>Status<select {...field('status')}>{options(STATUS)}</select></label>
       <label>Priority<select {...field('priority')}>{options(PRIORITY)}</select></label>
       <label>Due date<input type="date" {...field('due_date')} /></label>
       {error && <p className="error" role="alert">{error}</p>}
-      <button disabled={busy}>Save task</button> <button type="button" onClick={onCancel}>Cancel</button>
+      <p className="note">* Title is mandatory. A due date cannot be in the past.</p>
+      <div className="footer"><button className="draft" type="button" onClick={onCancel}>Cancel</button><button className="submit" disabled={busy}>Save Task</button></div>
     </form>
   )
 }
@@ -61,12 +62,14 @@ function App() {
   const today = new Date().toLocaleDateString('en-CA')
 
   return (
+    <><div className="topbar"><b className="brand">TaskFlow</b><span>Team Task Management</span></div>
     <main>
-      <header><h1>TaskFlow</h1><button onClick={() => setEditing(EMPTY)}>New task</button></header>
+      <header><h1>Welcome to <em>TaskFlow</em></h1><button className="outline" onClick={() => setEditing(EMPTY)}>Add New Task</button></header>
       {stats && <dl>{Object.entries({ total: 'Total', ...STATUS, overdue: 'Overdue' }).map(([k, l]) =>
         <div key={k} className={k}><dt>{l}</dt><dd>{stats[k]}</dd></div>)}</dl>}
       {editing && <TaskForm key={editing.id ?? 'new'} task={editing} onCancel={() => setEditing(null)} onSaved={() => { setEditing(null); reload() }} />}
       <div className="filters">
+        <b>Filter Tasks</b>
         <input type="search" placeholder="Search tasks" {...filter('search')} />
         <select {...filter('status')}><option value="">All statuses</option>{options(STATUS)}</select>
         <select {...filter('priority')}><option value="">All priorities</option>{options(PRIORITY)}</select>
@@ -74,21 +77,21 @@ function App() {
       </div>
       {error && <p className="error" role="alert">{error} <button onClick={reload}>Retry</button></p>}
       {!tasks ? !error && <p>Loading tasks…</p> : !tasks.length ? <p>No tasks found. Create one or change the filters.</p> :
-        <ul>{tasks.map(t => (
-          <li key={t.id} className={t.priority}>
-            <div>
-              <h3>{t.title}</h3>
-              {t.description && <p>{t.description}</p>}
-              <small>{t.assignee || 'Unassigned'}, {PRIORITY[t.priority].toLowerCase()} priority
-                {t.due_date && <span className={t.due_date < today && t.status !== 'done' ? 'error' : ''}>, due {t.due_date}</span>}</small>
-            </div>
-            <div className="actions">
-              <select aria-label={`Status of ${t.title}`} value={t.status} onChange={e => act(`/tasks/${t.id}`, 'PATCH', { status: e.target.value })}>{options(STATUS)}</select>
-              <button onClick={() => setEditing(t)}>Edit</button>
-              <button onClick={() => window.confirm(`Delete "${t.title}"?`) && act(`/tasks/${t.id}`, 'DELETE')}>Delete</button>
-            </div>
-          </li>))}</ul>}
-    </main>
+        <div className="tablewrap"><table>
+          <thead><tr><th>Task</th><th>Assignee</th><th>Priority</th><th>Due Date</th><th>Status</th><th></th></tr></thead>
+          <tbody>{tasks.map(t => (
+            <tr key={t.id}>
+              <td><b>{t.title}</b>{t.description && <p>{t.description}</p>}</td>
+              <td>{t.assignee || 'Unassigned'}</td>
+              <td><span className={'tag ' + t.priority}>{PRIORITY[t.priority]}</span></td>
+              <td className={t.due_date && t.due_date < today && t.status !== 'done' ? 'error' : ''}>{t.due_date || '-'}</td>
+              <td><select aria-label={`Status of ${t.title}`} value={t.status} onChange={e => act(`/tasks/${t.id}`, 'PATCH', { status: e.target.value })}>{options(STATUS)}</select></td>
+              <td className="actions">
+                <button className="link" onClick={() => setEditing(t)}>Edit</button>
+                <button className="del" aria-label={`Delete ${t.title}`} title="Delete" onClick={() => window.confirm(`Delete "${t.title}"?`) && act(`/tasks/${t.id}`, 'DELETE')}>✕</button>
+              </td>
+            </tr>))}</tbody></table></div>}
+    </main></>
   )
 }
 
