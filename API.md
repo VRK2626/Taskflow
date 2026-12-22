@@ -25,22 +25,11 @@ Responses add `id`, `created_at`, `updated_at`.
 ## Errors
 404 `{"detail":"Task not found"}`. 422 for invalid input: `detail` is a string (business rule) or a list of field errors.
 
-## Authentication
-Send `Authorization: Bearer <token>` on every `/api/tasks` and `/api/stats` call; without a valid token they return 401 `{"detail":"Please sign in"}`.
-
-| Method | Path | Body | Result |
-|---|---|---|---|
-| POST | /api/auth/signup | `{name,email,password}` (password 8+ chars) | 201 `{token,user}`; 409 if email exists |
-| POST | /api/auth/login | `{email,password}` | 200 `{token,user}`; 401 if wrong |
-| GET | /api/auth/me | | 200 current user |
-
-Passwords are hashed with PBKDF2-SHA256 and a per-user salt. Tokens are HMAC-signed and expire after 24 hours. Set `TASKFLOW_SECRET` to your own value outside local use.
-
-## Users and daily updates
+## People and daily updates
 | Method | Path | Result |
 |---|---|---|
-| GET | /api/users | 200, `[{id,name}]` for assignee choices |
+| GET | /api/people | 200, names used so far as assignees or update authors |
 | GET | /api/tasks/{id}/comments | 200, newest first; 404 if task missing |
-| POST | /api/tasks/{id}/comments `{text}` | 201; text 1-1000 chars; author is the signed-in user |
+| POST | /api/tasks/{id}/comments `{author,text}` | 201; author 1-60 chars, text 1-1000 chars |
 
 Each task in the list also carries `comment_count` and `latest_update`. Deleting a task deletes its updates.
