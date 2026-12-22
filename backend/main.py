@@ -61,10 +61,6 @@ def unpack(r):
     return r
 
 def link(d):
-    if d.get("status") == "done":
-        d["progress"] = 100
-    elif d.get("progress") == 100:
-        d["status"] = "done"
     return d
 
 class CommentIn(BaseModel):
