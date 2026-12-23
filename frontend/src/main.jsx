@@ -335,7 +335,7 @@ function TaskForm({ task, onSaved, onCancel }) {
         payload
       )
 
-      onSaved()
+      onSaved(task.id ? 'Changes saved' : 'Task created')
     } catch (err) {
       setError(err.message)
       setBusy(false)
@@ -485,6 +485,8 @@ function App() {
   const [tasks, setTasks] = useState(null)
   const [stats, setStats] = useState(null)
   const [people, setPeople] = useState([])
+  const [deleteTarget, setDeleteTarget] = useState(null)
+  const [toast, setToast] = useState('')
 
   const [filters, setFilters] = useState({
     search: '',
@@ -555,8 +557,50 @@ function App() {
 
   const today = new Date().toLocaleDateString('en-CA')
 
+  const confirmDelete = async () => {
+    if (!deleteTarget) return
+    try {
+      await api(`/tasks/${deleteTarget.id}`, 'DELETE')
+      setDeleteTarget(null)
+      setToast('Task deleted')
+      reload()
+    } catch (e) {
+      setError(e.message)
+      setDeleteTarget(null)
+    }
+  }
+
+  useEffect(() => {
+    if (!toast) return
+    const timer = window.setTimeout(() => setToast(''), 3000)
+    return () => window.clearTimeout(timer)
+  }, [toast])
+
   return (
     <>
+      {toast && (
+        <div className="toast" role="status">
+          {toast}
+        </div>
+      )}
+
+      {deleteTarget && (
+        <div className="modal-backdrop" role="presentation">
+          <div className="confirm-modal" role="dialog" aria-modal="true" aria-labelledby="delete-title">
+            <h2 id="delete-title">Delete task?</h2>
+            <p>Delete "{deleteTarget.title}"? This action cannot be undone.</p>
+            <div className="modal-actions">
+              <button type="button" className="draft" onClick={() => setDeleteTarget(null)}>
+                Cancel
+              </button>
+              <button type="button" className="delete-confirm" onClick={confirmDelete}>
+                Delete
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       <div className="topbar">
         <b className="brand">TaskFlow</b>
         <span>Team Task Management</span>
@@ -596,8 +640,9 @@ function App() {
             key={editing.id ?? 'new'}
             task={editing}
             onCancel={() => setEditing(null)}
-            onSaved={() => {
+            onSaved={message => {
               setEditing(null)
+              setToast(message)
               reload()
             }}
           />
@@ -750,12 +795,7 @@ function App() {
                           className="del"
                           aria-label={`Delete ${t.title}`}
                           title="Delete"
-                          onClick={() =>
-                            window.confirm(
-                              `Delete "${t.title}"?`
-                            ) &&
-                            act(`/tasks/${t.id}`, 'DELETE')
-                          }
+                          onClick={() => setDeleteTarget(t)}
                         >
                           ✕
                         </button>
