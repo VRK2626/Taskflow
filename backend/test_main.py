@@ -29,9 +29,20 @@ def test_null_title_rejected(api):
     i = api.post("/api/tasks", json={"title": "x"}).json()["id"]
     assert api.patch(f"/api/tasks/{i}", json={"title": None}).status_code == 422
 
-def test_progress_rules(api):
-    assert api.post("/api/tasks", json={"title": "x", "progress": 100}).json()["status"] == "done"
-    assert api.post("/api/tasks", json={"title": "y", "status": "done"}).json()["progress"] == 100
+def test_progress_and_status_are_independent(api):
+    progress_100 = api.post("/api/tasks", json={"title": "x", "progress": 100}).json()
+    done_status = api.post("/api/tasks", json={"title": "y", "status": "done"}).json()
+
+    assert progress_100["progress"] == 100
+    assert progress_100["status"] == "yet_to_start"
+    assert done_status["status"] == "done"
+    assert done_status["progress"] == 0
+
+@pytest.mark.parametrize("status", ["yet_to_start", "in_progress", "ready_to_deploy", "on_hold", "done"])
+def test_supported_statuses(api, status):
+    response = api.post("/api/tasks", json={"title": "status test", "status": status})
+    assert response.status_code == 201
+    assert response.json()["status"] == status
 
 def test_assignee_filter_people_and_updates(api):
     t = api.post("/api/tasks", json={"title": "x", "status": "ready_to_deploy", "areas": ["all"],
