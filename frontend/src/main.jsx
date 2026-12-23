@@ -18,6 +18,15 @@ const PRIORITY = {
   high: 'High'
 }
 
+const ASSIGNEES = [
+  'Santosh',
+  'Sathisha',
+  'Apoorvi',
+  'Vishwas',
+  'Arvind',
+  'Charles'
+]
+
 const EMPTY = {
   title: '',
   description: '',
@@ -39,6 +48,107 @@ const options = o =>
 
 const clampProgress = value =>
   Math.min(100, Math.max(0, Number(value) || 0))
+
+const today = () => {
+  const date = new Date()
+  const offset = date.getTimezoneOffset() * 60 * 1000
+  return new Date(date.getTime() - offset).toISOString().slice(0, 10)
+}
+
+function RecentUpdates({ task }) {
+  const [comments, setComments] = useState([])
+  const [author, setAuthor] = useState('')
+  const [text, setText] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+
+  const load = useCallback(async () => {
+    try {
+      setComments(await api(`/tasks/${task.id}/comments`))
+    } catch (e) {
+      setError(e.message)
+    }
+  }, [task.id])
+
+  useEffect(() => {
+    load()
+  }, [load])
+
+  const submit = async e => {
+    e.preventDefault()
+    if (!author || !text.trim()) return
+
+    setBusy(true)
+    setError('')
+    try {
+      await api(`/tasks/${task.id}/comments`, 'POST', {
+        author,
+        text: text.trim()
+      })
+      setText('')
+      setAuthor('')
+      await load()
+    } catch (e) {
+      setError(e.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const employees = [
+    ...ASSIGNEES,
+    ...(task.assignees || []).filter(name =>
+      !ASSIGNEES.some(option =>
+        option.toLowerCase() === name.toLowerCase()
+      )
+    )
+  ]
+
+  return (
+    <div className="recent-updates">
+      <form onSubmit={submit}>
+        <select
+          value={author}
+          aria-label={`Employee updating ${task.title}`}
+          onChange={e => setAuthor(e.target.value)}
+        >
+          <option value="">Select employee</option>
+          {employees.map(name => (
+            <option key={name} value={name}>{name}</option>
+          ))}
+        </select>
+        {author && (
+          <>
+            <textarea
+              rows="2"
+              value={text}
+              maxLength="1000"
+              placeholder="Add recent update"
+              onChange={e => setText(e.target.value)}
+            />
+            <button type="submit" disabled={busy || !text.trim()}>
+              {busy ? 'Adding...' : 'Add update'}
+            </button>
+          </>
+        )}
+      </form>
+
+      {error && <small className="recent-updates-error">{error}</small>}
+
+      <div className="recent-updates-list">
+        {comments.slice(0, 3).map(comment => (
+          <div key={comment.id} className="recent-update">
+            <b>{comment.author}</b>
+            <time dateTime={comment.created_at}>
+              {new Date(comment.created_at).toLocaleString()}
+            </time>
+            <p>{comment.text}</p>
+          </div>
+        ))}
+      </div>
+    </div>
+  )
+}
 
 function InlineProgress({ task, onChange }) {
   const [draft, setDraft] = useState(task.progress ?? 0)
@@ -107,6 +217,61 @@ function TaskForm({ task, onSaved, onCancel }) {
 
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const [customAssignee, setCustomAssignee] = useState('')
+  const [customAssignees, setCustomAssignees] = useState(() =>
+    (task.assignees || []).filter(
+      name => !ASSIGNEES.some(
+        predefined => predefined.toLowerCase() === name.toLowerCase()
+      )
+    )
+  )
+
+  const selectedAssignees = form.assignee
+    .split(',')
+    .map(name => name.trim())
+    .filter(Boolean)
+
+  const assigneeOptions = [
+    ...ASSIGNEES,
+    ...customAssignees
+  ]
+
+  const toggleAssignee = name => {
+    const exists = selectedAssignees.some(
+      selected => selected.toLowerCase() === name.toLowerCase()
+    )
+    const next = exists
+      ? selectedAssignees.filter(
+          selected => selected.toLowerCase() !== name.toLowerCase()
+        )
+      : [...selectedAssignees, name]
+
+    setForm(prev => ({
+      ...prev,
+      assignee: next.join(', ')
+    }))
+  }
+
+  const addCustomAssignee = () => {
+    const name = customAssignee.trim()
+    if (!name) return
+
+    if (!assigneeOptions.some(
+      option => option.toLowerCase() === name.toLowerCase()
+    )) {
+      setCustomAssignees(prev => [...prev, name])
+    }
+
+    if (!selectedAssignees.some(
+      selected => selected.toLowerCase() === name.toLowerCase()
+    )) {
+      setForm(prev => ({
+        ...prev,
+        assignee: [...selectedAssignees, name].join(', ')
+      }))
+    }
+    setCustomAssignee('')
+  }
 
   const field = name => ({
     value: form[name],
@@ -139,6 +304,10 @@ function TaskForm({ task, onSaved, onCancel }) {
       Number(form.progress) > 100
     ) {
       return setError('Progress must be between 0 and 100.')
+    }
+
+    if (form.due_date && form.due_date < today()) {
+      return setError('Due date cannot be in the past.')
     }
 
     setBusy(true)
@@ -194,14 +363,41 @@ function TaskForm({ task, onSaved, onCancel }) {
         />
       </label>
 
-      <label>
-        Assignee
-        <input
-          maxLength="600"
-          placeholder="Enter names separated by commas"
-          {...field('assignee')}
-        />
-      </label>
+      <fieldset className="assignee-field">
+        <legend>Assignee</legend>
+        <div className="assignee-options">
+          {assigneeOptions.map(name => (
+            <label key={name} className="assignee-option">
+              <input
+                type="checkbox"
+                checked={selectedAssignees.some(
+                  selected => selected.toLowerCase() === name.toLowerCase()
+                )}
+                onChange={() => toggleAssignee(name)}
+              />
+              {name}
+            </label>
+          ))}
+        </div>
+
+        <div className="add-assignee">
+          <input
+            value={customAssignee}
+            maxLength="60"
+            placeholder="Add a new assignee"
+            onChange={e => setCustomAssignee(e.target.value)}
+            onKeyDown={e => {
+              if (e.key === 'Enter') {
+                e.preventDefault()
+                addCustomAssignee()
+              }
+            }}
+          />
+          <button type="button" onClick={addCustomAssignee}>
+            Add
+          </button>
+        </div>
+      </fieldset>
 
       <label>
         Status
@@ -255,6 +451,7 @@ function TaskForm({ task, onSaved, onCancel }) {
         Due date
         <input
           type="date"
+          min={today()}
           {...field('due_date')}
         />
       </label>
@@ -263,10 +460,6 @@ function TaskForm({ task, onSaved, onCancel }) {
             {error}
           </p>
         )}
-
-        <p className="note">
-          * Title is mandatory. A due date cannot be in the past.
-        </p>
 
         <div className="footer">
           <button
@@ -432,7 +625,15 @@ function App() {
           <select {...filter('assignee')}>
             <option value="">Everyone</option>
 
-            {people.map(a => (
+            {[
+              ...ASSIGNEES,
+              ...people.filter(person =>
+                !ASSIGNEES.some(
+                  assignee =>
+                    assignee.toLowerCase() === person.toLowerCase()
+                )
+              )
+            ].map(a => (
               <option key={a} value={a}>
                 {a}
               </option>
@@ -466,6 +667,7 @@ function App() {
                   <th>Progress</th>
                   <th>Due Date</th>
                   <th>Status</th>
+                  <th>Recent updates</th>
                   <th></th>
                 </tr>
               </thead>
@@ -530,6 +732,10 @@ function App() {
                         >
                           {options(STATUS)}
                         </select>
+                      </td>
+
+                      <td className="recent-updates-cell">
+                        <RecentUpdates task={t} />
                       </td>
 
                       <td className="actions">
