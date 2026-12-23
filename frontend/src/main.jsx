@@ -487,6 +487,7 @@ function App() {
   const [people, setPeople] = useState([])
   const [deleteTarget, setDeleteTarget] = useState(null)
   const [toast, setToast] = useState('')
+  const [initialLoading, setInitialLoading] = useState(true)
 
   const [filters, setFilters] = useState({
     search: '',
@@ -505,6 +506,23 @@ function App() {
   )
 
   useEffect(() => {
+    let active = true
+
+    const fakeApiCall = () =>
+      new Promise(resolve => window.setTimeout(resolve, 1200))
+
+    fakeApiCall().then(() => {
+      if (active) setInitialLoading(false)
+    })
+
+    return () => {
+      active = false
+    }
+  }, [])
+
+  useEffect(() => {
+    if (initialLoading) return
+
     let stale = false
 
     Promise.all([
@@ -534,7 +552,7 @@ function App() {
     return () => {
       stale = true
     }
-  }, [filters, version])
+  }, [filters, version, initialLoading])
 
   const act = async (...args) => {
     try {
@@ -575,6 +593,18 @@ function App() {
     const timer = window.setTimeout(() => setToast(''), 3000)
     return () => window.clearTimeout(timer)
   }, [toast])
+
+  if (initialLoading) {
+    return (
+      <main className="landing-loader" aria-live="polite">
+        <div className="landing-loader-card">
+          <div className="spinner" aria-hidden="true" />
+          <h1>TaskFlow</h1>
+          <p>Loading dashboard...</p>
+        </div>
+      </main>
+    )
+  }
 
   return (
     <>
