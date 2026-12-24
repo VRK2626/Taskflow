@@ -13,18 +13,30 @@ body {
   margin: 0;
 }
 
-.landing-loader {
+main.landing-loader {
+  max-width: none;
   min-height: 100vh;
+  margin: 0;
+  padding: 24px;
   display: grid;
   place-items: center;
   background: #f1f1f1;
+  border-radius: 0;
+  box-shadow: none;
+  box-sizing: border-box;
 }
 
 .landing-loader-card {
   display: grid;
   justify-items: center;
-  gap: 8px;
-  color: #222;
+  gap: 10px;
+  min-width: 220px;
+  padding: 28px 36px;
+  background: #fff;
+  border: 1px solid #e3e3e3;
+  border-radius: 12px;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.10);
+  text-align: center;
 }
 
 .landing-loader-card h1,
@@ -32,16 +44,22 @@ body {
   margin: 0;
 }
 
-.spinner {
-  width: 42px;
-  height: 42px;
-  border: 4px solid #ddd;
-  border-top-color: var(--o);
-  border-radius: 50%;
-  animation: spin 0.8s linear infinite;
+.landing-loader-card p {
+  color: #666;
+  font-size: 0.95rem;
 }
 
-@keyframes spin {
+.spinner {
+  width: 44px;
+  height: 44px;
+  border: 4px solid #e6e6e6;
+  border-top-color: var(--o);
+  border-radius: 50%;
+  animation: taskflow-spin 0.8s linear infinite;
+  box-sizing: border-box;
+}
+
+@keyframes taskflow-spin {
   to {
     transform: rotate(360deg);
   }
@@ -171,6 +189,136 @@ dd {
 
 .overdue dd {
   color: #c62828;
+}
+
+.status-chart-card {
+  display: grid;
+  grid-template-columns: minmax(150px, 220px) 1fr;
+  align-items: center;
+  gap: 24px;
+  margin: 0 0 20px;
+  padding: 20px;
+  border: 1px solid #ddd;
+  background: #fff;
+  border-radius: 8px;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.06);
+}
+
+.status-chart-card h2,
+.status-chart-card p {
+  margin: 0;
+}
+
+.status-chart-card p {
+  color: #666;
+  margin-top: 6px;
+}
+
+.status-chart-wrap {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 28px;
+}
+
+.status-chart {
+  width: 180px;
+  height: 180px;
+  flex: 0 0 auto;
+  filter: drop-shadow(0 2px 2px rgba(0, 0, 0, 0.08));
+}
+
+.status-chart-container {
+  position: relative;
+  width: 180px;
+  height: 180px;
+  flex: 0 0 auto;
+}
+
+.status-chart-tooltip {
+  position: absolute;
+  z-index: 10;
+  min-width: 130px;
+  transform: translate(12px, -115%);
+  pointer-events: none;
+  display: grid;
+  gap: 2px;
+  padding: 8px 10px;
+  color: #fff;
+  background: #1f2937;
+  border-radius: 6px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.24);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.status-chart-tooltip span {
+  color: #d1d5db;
+}
+
+.status-chart-segment {
+  cursor: pointer;
+  transition: opacity 0.15s ease;
+}
+
+.status-chart-segment:hover {
+  opacity: 0.78;
+}
+
+.status-chart-total {
+  fill: #222;
+  font-size: 22px;
+  font-weight: 700;
+}
+
+.status-chart-caption {
+  fill: #666;
+  font-size: 10px;
+}
+
+.status-chart-empty {
+  width: 180px;
+  height: 180px;
+  display: grid;
+  place-items: center;
+  color: #666;
+  border: 20px solid #e5e7eb;
+  border-radius: 50%;
+  box-sizing: border-box;
+}
+
+.status-chart-legend {
+  display: grid;
+  gap: 8px;
+  min-width: 220px;
+}
+
+.status-chart-legend-item {
+  display: grid;
+  grid-template-columns: 12px 1fr auto;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+}
+
+.status-chart-swatch {
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+}
+
+@media (max-width: 760px) {
+  .status-chart-card {
+    grid-template-columns: 1fr;
+  }
+
+  .status-chart-wrap {
+    flex-direction: column;
+  }
+
+  .status-chart-legend {
+    width: 100%;
+  }
 }
 
 /* General form elements */
