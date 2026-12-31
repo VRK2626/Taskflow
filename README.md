@@ -23,8 +23,9 @@ Open http://localhost:5173.
 - Project Manager / RM: `pm` / `pm123`
 - Employee: `santosh` / `emp123` (or another seeded employee using `emp123`)
 
-New accounts can also be created from the Sign up tab. Choose Project Manager / RM or Employee,
-then sign in with the selected role.
+New accounts can be created from the Sign up tab. They start as resource accounts.
+Project roles are selected per project; users with a project manager role can switch profiles
+from the profile avatar menu.
 
 Project Managers can create projects, choose project employees, and open project task workflows.
 Employees see only projects where they are members and select a project before entering its workflow.

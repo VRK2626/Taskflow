@@ -1,7 +1,7 @@
 import React, { useState } from 'react'
 import { api } from './api'
 
-export default function Login({ onLogin, accountRole = 'employee' }) {
+export default function Login({ onLogin }) {
   const [mode, setMode] = useState('login')
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
@@ -17,12 +17,6 @@ export default function Login({ onLogin, accountRole = 'employee' }) {
     setNotice('')
     try {
       const user = await api('/login', 'POST', { username, password })
-      if (user.role !== accountRole) {
-        setError(accountRole === 'project_manager'
-          ? 'Use the Employee login for this account.'
-          : 'Use a Project Manager login for this account.')
-        return
-      }
       sessionStorage.setItem('taskflow-user-id', String(user.id))
       sessionStorage.setItem('taskflow-user', JSON.stringify(user))
       onLogin(user)
@@ -38,7 +32,7 @@ export default function Login({ onLogin, accountRole = 'employee' }) {
     setBusy(true)
     setError('')
     try {
-      await api('/signup', 'POST', { username, password, name, role: accountRole })
+      await api('/signup', 'POST', { username, password, name, role: 'employee' })
       setMode('login')
       setPassword('')
       setError('')
@@ -54,9 +48,6 @@ export default function Login({ onLogin, accountRole = 'employee' }) {
   return (
     <main className="auth">
       <h1>TaskFlow</h1>
-      <p className="auth-role-heading">
-        {accountRole === 'project_manager' ? 'Project Manager / RM portal' : 'Employee portal'}
-      </p>
       <div className="tabs auth-tabs">
         <button type="button" className={mode === 'login' ? 'on' : ''} onClick={() => setMode('login')}>Login</button>
         <button type="button" className={mode === 'signup' ? 'on' : ''} onClick={() => setMode('signup')}>Sign up</button>
@@ -69,11 +60,6 @@ export default function Login({ onLogin, accountRole = 'employee' }) {
         {notice && <p role="status">{notice}</p>}
         <button className="submit auth-submit" disabled={busy}>{busy ? 'Please wait...' : mode === 'login' ? 'Login' : 'Create account'}</button>
       </form>
-      <nav className="auth-links" aria-label="Portal selection">
-        {accountRole !== 'project_manager'
-          ? <a href="/projectmanager">Project Manager / RM</a>
-          : <a href="/">Employee</a>}
-      </nav>
     </main>
   )
 }

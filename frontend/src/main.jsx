@@ -16,17 +16,13 @@ function App() {
   const logout = () => {
     sessionStorage.removeItem('taskflow-user')
     sessionStorage.removeItem('taskflow-user-id')
+    sessionStorage.removeItem('taskflow-profile-role')
     setUser(null)
   }
 
-  const pathname = window.location.pathname.toLowerCase()
-  const accountRole = pathname === '/admin' || pathname === '/projectmanager'
-    ? 'project_manager'
-    : 'employee'
-
   return user
     ? <ProjectDashboard user={user} onLogout={logout} />
-    : <Login accountRole={accountRole} onLogin={setUser} />
+    : <Login onLogin={setUser} />
 }
 
 createRoot(document.getElementById('root')).render(<App />)

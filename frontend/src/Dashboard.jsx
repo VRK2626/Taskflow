@@ -6,7 +6,7 @@ import RecentUpdates from './RecentUpdates'
 import StatusChart from './StatusChart'
 import TaskForm from './TaskForm'
 
-export default function Dashboard({ user, onLogout, project, onBackToProjects }) {
+export default function Dashboard({ user, onLogout, project, projectRole = 'resource', onBackToProjects, onOpenProfile }) {
   const [tasks, setTasks] = useState(null)
   const [stats, setStats] = useState(null)
   const [people, setPeople] = useState([])
@@ -18,6 +18,8 @@ export default function Dashboard({ user, onLogout, project, onBackToProjects })
   const [error, setError] = useState('')
   const [version, setVersion] = useState(0)
   const [showFilters, setShowFilters] = useState(false)
+  const canManage = projectRole === 'manager' && Boolean(project.id)
+  const initials = user.name.trim().split(/\s+/).slice(0, 2).map(part => part[0]?.toUpperCase()).join('')
 
   const reload = useCallback(() => setVersion(v => v + 1), [])
 
@@ -30,15 +32,41 @@ export default function Dashboard({ user, onLogout, project, onBackToProjects })
     return () => { active = false }
   }, [])
 
+  const exportVisibleTasks = () => {
+    const selectedName = project.name
+    const resourceName = filters.assignee ? `-${filters.assignee}` : ''
+    const headers = ['Task', 'Project', 'Assignee', 'Priority', 'Status', 'Progress', 'Due date']
+    const rows = (tasks || []).map(task => [
+      task.title,
+      project.name,
+      (task.assignees || []).join('; '),
+      PRIORITY[task.priority],
+      STATUS[task.status],
+      `${task.progress}%`,
+      task.due_date || ''
+    ])
+    const escape = value => `"${String(value ?? '').replace(/"/g, '""')}"`
+    const csv = [headers, ...rows].map(row => row.map(escape).join(',')).join('\r\n')
+    const blob = new Blob(['\ufeff', csv], { type: 'application/vnd.ms-excel;charset=utf-8' })
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = `${selectedName.replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '')}${resourceName.replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '')}-Tasks.xls`
+    link.click()
+    URL.revokeObjectURL(url)
+  }
+
   useEffect(() => {
     if (initialLoading) return
     let stale = false
+    const taskParams = Object.entries({
+      ...filters,
+      project_id: project.id
+    }).filter(([, value]) => value)
+    const statsPath = `/stats?project_id=${project.id}`
     Promise.all([
-      api('/tasks?' + new URLSearchParams(Object.entries({
-        ...filters,
-        project_id: project?.id
-      }).filter(([, value]) => value))),
-      api('/stats?project_id=' + project.id),
+      api('/tasks?' + new URLSearchParams(taskParams)),
+      api(statsPath),
       api('/people')
     ])
       .then(([taskData, statsData, peopleData]) => {
@@ -120,7 +148,9 @@ export default function Dashboard({ user, onLogout, project, onBackToProjects })
       <div className="topbar">
         <b className="brand">TaskFlow</b>
         <span>Team Task Management</span>
-        <span className="topbar-user">{user.name} ({user.role === 'project_manager' ? 'Project Manager' : 'Employee'})</span>
+        <button type="button" className="dashboard-profile-trigger" aria-label={`${user.name}, ${projectRole}`} onClick={onOpenProfile}>
+          <span className="profile-avatar">{initials}</span>
+        </button>
         <button type="button" onClick={onLogout}>Logout</button>
       </div>
 
@@ -130,13 +160,19 @@ export default function Dashboard({ user, onLogout, project, onBackToProjects })
           <button className="outline" onClick={onBackToProjects}>All projects</button>
         </header>
 
+        <div className="dashboard-controls">
+          <button type="button" className="outline" onClick={() => exportVisibleTasks()}>
+            Export to Excel
+          </button>
+        </div>
+
         {stats && (
           <>
             <StatusChart stats={stats} />
           </>
         )}
 
-        {editing && (
+        {editing && project.id && (
           <TaskForm
             key={editing.id ?? 'new'}
             task={editing}
@@ -152,7 +188,10 @@ export default function Dashboard({ user, onLogout, project, onBackToProjects })
         )}
 
         <div className="task-actions">
-          <button className="outline" onClick={() => setEditing(EMPTY)}>Add Task</button>
+          {canManage && project.id && <button className="outline" onClick={() => setEditing({
+            ...EMPTY,
+            project_id: project.id
+          })}>Add Task</button>}
           <button className="outline" onClick={() => setShowFilters(value => !value)}>
             {showFilters ? 'Hide Filters' : 'Filter Tasks'}
           </button>
@@ -192,7 +231,7 @@ export default function Dashboard({ user, onLogout, project, onBackToProjects })
                     <td>{task.assignees?.length ? task.assignees.join(', ') : 'Unassigned'}</td>
                     <td><span className={'tag ' + task.priority}>{PRIORITY[task.priority]}</span></td>
                     <td className="progress-cell">
-                      <InlineProgress task={task} disabled onChange={value => act(`/tasks/${task.id}`, 'PATCH', { progress: value })} />
+                      <InlineProgress task={task} disabled={!canManage} onChange={value => act(`/tasks/${task.id}`, 'PATCH', { progress: value })} />
                     </td>
                     <td className={task.due_date && task.due_date < today() && task.status !== 'completed' ? 'error' : ''}>
                       {formatDate(task.due_date)}
@@ -202,16 +241,16 @@ export default function Dashboard({ user, onLogout, project, onBackToProjects })
                         className={`st ${task.status}`}
                         aria-label={`Status of ${task.title}`}
                         value={task.status}
-                        disabled
+                        disabled={!canManage}
                         onChange={e => act(`/tasks/${task.id}`, 'PATCH', { status: e.target.value })}
                       >
                         {options(STATUS)}
                       </select>
                     </td>
-                    <td className="recent-updates-cell"><RecentUpdates task={task} user={user} /></td>
+                    <td className="recent-updates-cell"><RecentUpdates task={task} user={user} projectRole={projectRole} /></td>
                     <td className="actions">
-                      <button className="link icon-button" aria-label={`Edit ${task.title}`} title="Edit" onClick={() => setEditing(task)}>✎</button>
-                      {user.role === 'project_manager' && (
+                      {canManage && <button className="link icon-button" aria-label={`Edit ${task.title}`} title="Edit" onClick={() => setEditing(task)}>✎</button>}
+                      {canManage && (
                         <button className="del icon-button" aria-label={`Delete ${task.title}`} title="Delete" onClick={() => setDeleteTarget(task)}>🗑</button>
                       )}
                     </td>
