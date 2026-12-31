@@ -18,6 +18,19 @@ Frontend (terminal 2):
 
 Open http://localhost:5173.
 
+## Demo login
+
+- Project Manager / RM: `pm` / `pm123`
+- Employee: `santosh` / `emp123` (or another seeded employee using `emp123`)
+
+New accounts can also be created from the Sign up tab. Choose Project Manager / RM or Employee,
+then sign in with the selected role.
+
+Project Managers can create projects, choose project employees, and open project task workflows.
+Employees see only projects where they are members and select a project before entering its workflow.
+
+Only employee accounts created through the Employee sign-up flow appear in the project employee selector.
+
 ## Test
     cd backend && pytest
 
@@ -34,4 +47,4 @@ Open http://localhost:5173.
 5. Show `/docs` and run `pytest`.
 
 ## Limitations
-No login or user accounts (assignee is free text), no pagination, no automated frontend tests.
+No password reset or external identity provider, no pagination, and no automated frontend tests.

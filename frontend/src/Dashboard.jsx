@@ -1,12 +1,12 @@
 import React, { useCallback, useEffect, useState } from 'react'
 import { api } from './api'
-import { ASSIGNEES, EMPTY, PRIORITY, STATUS, options } from './constants'
+import { EMPTY, PRIORITY, STATUS, formatDate, options, today } from './constants'
 import InlineProgress from './InlineProgress'
 import RecentUpdates from './RecentUpdates'
 import StatusChart from './StatusChart'
 import TaskForm from './TaskForm'
 
-export default function Dashboard() {
+export default function Dashboard({ user, onLogout, project, onBackToProjects }) {
   const [tasks, setTasks] = useState(null)
   const [stats, setStats] = useState(null)
   const [people, setPeople] = useState([])
@@ -17,6 +17,7 @@ export default function Dashboard() {
   const [editing, setEditing] = useState(null)
   const [error, setError] = useState('')
   const [version, setVersion] = useState(0)
+  const [showFilters, setShowFilters] = useState(false)
 
   const reload = useCallback(() => setVersion(v => v + 1), [])
 
@@ -33,8 +34,11 @@ export default function Dashboard() {
     if (initialLoading) return
     let stale = false
     Promise.all([
-      api('/tasks?' + new URLSearchParams(Object.entries(filters).filter(([, value]) => value))),
-      api('/stats'),
+      api('/tasks?' + new URLSearchParams(Object.entries({
+        ...filters,
+        project_id: project?.id
+      }).filter(([, value]) => value))),
+      api('/stats?project_id=' + project.id),
       api('/people')
     ])
       .then(([taskData, statsData, peopleData]) => {
@@ -49,7 +53,7 @@ export default function Dashboard() {
         if (!stale) setError(e.message)
       })
     return () => { stale = true }
-  }, [filters, version, initialLoading])
+  }, [filters, version, initialLoading, project.id])
 
   useEffect(() => {
     if (!toast) return
@@ -71,8 +75,6 @@ export default function Dashboard() {
     value: filters[name],
     onChange: e => setFilters(prev => ({ ...prev, [name]: e.target.value }))
   })
-
-  const today = new Date().toLocaleDateString('en-CA')
 
   const confirmDelete = async () => {
     if (!deleteTarget) return
@@ -118,24 +120,18 @@ export default function Dashboard() {
       <div className="topbar">
         <b className="brand">TaskFlow</b>
         <span>Team Task Management</span>
+        <span className="topbar-user">{user.name} ({user.role === 'project_manager' ? 'Project Manager' : 'Employee'})</span>
+        <button type="button" onClick={onLogout}>Logout</button>
       </div>
 
       <main>
         <header>
-          <h1>Welcome to <em>TaskFlow</em></h1>
-          <button className="outline" onClick={() => setEditing(EMPTY)}>Add New Task</button>
+          <h1>Welcome to <em>{project.name}</em></h1>
+          <button className="outline" onClick={onBackToProjects}>All projects</button>
         </header>
 
         {stats && (
           <>
-            <dl>
-              {Object.entries({ total: 'Total', ...STATUS, overdue: 'Overdue' }).map(([key, label]) => (
-                <div key={key} className={key}>
-                  <dt>{label}</dt>
-                  <dd>{stats[key] ?? 0}</dd>
-                </div>
-              ))}
-            </dl>
             <StatusChart stats={stats} />
           </>
         )}
@@ -144,6 +140,8 @@ export default function Dashboard() {
           <TaskForm
             key={editing.id ?? 'new'}
             task={editing}
+            people={(project.members || []).map(member => member.name)}
+            project={project}
             onCancel={() => setEditing(null)}
             onSaved={message => {
               setEditing(null)
@@ -153,18 +151,24 @@ export default function Dashboard() {
           />
         )}
 
-        <div className="filters">
-          <b>Filter Tasks</b>
-          <input type="search" placeholder="Search tasks" {...filter('search')} />
-          <select {...filter('status')}><option value="">All statuses</option>{options(STATUS)}</select>
-          <select {...filter('priority')}><option value="">All priorities</option>{options(PRIORITY)}</select>
-          <select {...filter('assignee')}>
-            <option value="">Everyone</option>
-            {[...ASSIGNEES, ...people.filter(person => !ASSIGNEES.some(assignee => assignee.toLowerCase() === person.toLowerCase()))].map(name => (
-              <option key={name} value={name}>{name}</option>
-            ))}
-          </select>
+        <div className="task-actions">
+          <button className="outline" onClick={() => setEditing(EMPTY)}>Add Task</button>
+          <button className="outline" onClick={() => setShowFilters(value => !value)}>
+            {showFilters ? 'Hide Filters' : 'Filter Tasks'}
+          </button>
         </div>
+        {showFilters && (
+          <div className="filters">
+            <b>Filter Tasks</b>
+            <input type="search" placeholder="Search tasks" {...filter('search')} />
+            <select {...filter('status')}><option value="">All statuses</option>{options(STATUS)}</select>
+            <select {...filter('priority')}><option value="">All priorities</option>{options(PRIORITY)}</select>
+            <select {...filter('assignee')}>
+              <option value="">Everyone</option>
+              {people.map(name => <option key={name} value={name}>{name}</option>)}
+            </select>
+          </div>
+        )}
 
         {error && <p className="error" role="alert">{error} <button onClick={reload}>Retry</button></p>}
 
@@ -188,25 +192,28 @@ export default function Dashboard() {
                     <td>{task.assignees?.length ? task.assignees.join(', ') : 'Unassigned'}</td>
                     <td><span className={'tag ' + task.priority}>{PRIORITY[task.priority]}</span></td>
                     <td className="progress-cell">
-                      <InlineProgress task={task} onChange={value => act(`/tasks/${task.id}`, 'PATCH', { progress: value })} />
+                      <InlineProgress task={task} disabled onChange={value => act(`/tasks/${task.id}`, 'PATCH', { progress: value })} />
                     </td>
-                    <td className={task.due_date && task.due_date < today && task.status !== 'done' ? 'error' : ''}>
-                      {task.due_date || '-'}
+                    <td className={task.due_date && task.due_date < today() && task.status !== 'completed' ? 'error' : ''}>
+                      {formatDate(task.due_date)}
                     </td>
                     <td>
                       <select
                         className={`st ${task.status}`}
                         aria-label={`Status of ${task.title}`}
                         value={task.status}
+                        disabled
                         onChange={e => act(`/tasks/${task.id}`, 'PATCH', { status: e.target.value })}
                       >
                         {options(STATUS)}
                       </select>
                     </td>
-                    <td className="recent-updates-cell"><RecentUpdates task={task} /></td>
+                    <td className="recent-updates-cell"><RecentUpdates task={task} user={user} /></td>
                     <td className="actions">
-                      <button className="link" onClick={() => setEditing(task)}>Edit</button>
-                      <button className="del" aria-label={`Delete ${task.title}`} title="Delete" onClick={() => setDeleteTarget(task)}>✕</button>
+                      <button className="link icon-button" aria-label={`Edit ${task.title}`} title="Edit" onClick={() => setEditing(task)}>✎</button>
+                      {user.role === 'project_manager' && (
+                        <button className="del icon-button" aria-label={`Delete ${task.title}`} title="Delete" onClick={() => setDeleteTarget(task)}>🗑</button>
+                      )}
                     </td>
                   </tr>
                 ))}

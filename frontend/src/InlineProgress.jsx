@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react'
 import { clampProgress } from './constants'
 
-export default function InlineProgress({ task, onChange }) {
+export default function InlineProgress({ task, onChange, disabled = false }) {
   const [draft, setDraft] = useState(task.progress ?? 0)
 
   useEffect(() => {
@@ -27,6 +27,7 @@ export default function InlineProgress({ task, onChange }) {
           step="1"
           value={progress}
           aria-label={`Progress for ${task.title}`}
+          disabled={disabled}
           onChange={e => setDraft(clampProgress(e.target.value))}
           onPointerUp={e => commit(e.currentTarget.value)}
           onKeyUp={e => commit(e.currentTarget.value)}
@@ -39,6 +40,7 @@ export default function InlineProgress({ task, onChange }) {
           step="1"
           value={draft}
           aria-label={`Progress percentage for ${task.title}`}
+          disabled={disabled}
           onChange={e => setDraft(e.target.value)}
           onBlur={() => commit(draft)}
           onKeyDown={e => {

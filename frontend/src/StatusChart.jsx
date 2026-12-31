@@ -6,14 +6,21 @@ const STATUS_CHART_COLORS = {
   in_progress: '#3b82f6',
   ready_to_deploy: '#22c55e',
   on_hold: '#f59e0b',
-  done: '#8b5cf6'
+  completed: '#8b5cf6',
+  overdue: '#dc2626'
 }
 
 export default function StatusChart({ stats }) {
   const [tooltip, setTooltip] = useState(null)
-  const statuses = Object.keys(STATUS)
-  const total = statuses.reduce(
-    (sum, status) => sum + (Number(stats?.[status]) || 0),
+  const statuses = [...Object.keys(STATUS), 'overdue']
+  const labels = { ...STATUS, overdue: 'Overdue' }
+  const chartValue = status =>
+    status === 'overdue'
+      ? Number(stats?.overdue) || 0
+      : Math.max(0, (Number(stats?.[status]) || 0) -
+        (Number(stats?.overdue_by_status?.[status]) || 0))
+  const total = Number(stats?.total) || statuses.reduce(
+    (sum, status) => sum + chartValue(status),
     0
   )
   const radius = 54
@@ -37,13 +44,13 @@ export default function StatusChart({ stats }) {
                 style={{ left: tooltip.x, top: tooltip.y }}
               >
                 <b>{tooltip.label}</b>
-                <span>{tooltip.value} tasks · {tooltip.percent}%</span>
+                <span>{tooltip.value} tasks</span>
               </div>
             )}
             <svg className="status-chart" viewBox="0 0 140 140" role="img" aria-label="Task status pie chart">
             <circle cx="70" cy="70" r={radius} fill="none" stroke="#e5e7eb" strokeWidth="20" />
             {statuses.map(status => {
-              const value = Number(stats?.[status]) || 0
+              const value = chartValue(status)
               const segmentLength = total ? circumference * value / total : 0
               const segmentOffset = offset
               offset += segmentLength
@@ -67,9 +74,8 @@ export default function StatusChart({ stats }) {
                     setTooltip({
                       x: event.clientX - bounds.left,
                       y: event.clientY - bounds.top,
-                      label: STATUS[status],
-                      value,
-                      percent: Math.round(value / total * 100)
+                      label: labels[status],
+                      value
                     })
                   }}
                   onMouseLeave={() => setTooltip(null)}
@@ -78,9 +84,8 @@ export default function StatusChart({ stats }) {
                     setTooltip({
                       x: bounds.width / 2,
                       y: bounds.height / 2,
-                      label: STATUS[status],
-                      value,
-                      percent: Math.round(value / total * 100)
+                      label: labels[status],
+                      value
                     })
                   }}
                   onBlur={() => setTooltip(null)}
@@ -99,8 +104,8 @@ export default function StatusChart({ stats }) {
           {statuses.map(status => (
             <div className="status-chart-legend-item" key={status}>
               <span className="status-chart-swatch" style={{ background: STATUS_CHART_COLORS[status] }} />
-              <span>{STATUS[status]}</span>
-              <b>{Number(stats?.[status]) || 0}</b>
+              <span>{labels[status]}</span>
+              <b>{chartValue(status)}</b>
             </div>
           ))}
         </div>
