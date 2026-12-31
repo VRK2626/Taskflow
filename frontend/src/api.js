@@ -1,12 +1,14 @@
 export async function api(path, method = 'GET', body) {
   const userId = sessionStorage.getItem('taskflow-user-id')
+  const profileRole = sessionStorage.getItem('taskflow-profile-role')
   let res
   try {
     res = await fetch('/api' + path, {
       method,
       headers: {
         ...(body ? { 'Content-Type': 'application/json' } : {}),
-        ...(userId ? { 'X-User-ID': userId } : {})
+        ...(userId ? { 'X-User-ID': userId } : {}),
+        ...(profileRole ? { 'X-Profile-Role': profileRole } : {})
       },
       body: body && JSON.stringify(body)
     })

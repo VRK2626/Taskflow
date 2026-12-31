@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react'
 import { api } from './api'
 import { formatTimestamp } from './constants'
 
-export default function RecentUpdates({ task, user }) {
+export default function RecentUpdates({ task, user, projectRole = 'resource' }) {
   const [comments, setComments] = useState([])
   const [text, setText] = useState('')
   const [editing, setEditing] = useState(null)
@@ -64,7 +64,7 @@ export default function RecentUpdates({ task, user }) {
     }
   }
 
-  const canManage = comment => user.role === 'project_manager' || comment.author_id === user.id
+  const canManage = comment => projectRole === 'manager' || comment.author_id === user.id
 
   return (
     <div className="recent-updates">

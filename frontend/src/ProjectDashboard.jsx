@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react'
 import { api } from './api'
 import Dashboard from './Dashboard'
+import StatusChart from './StatusChart'
 
 export default function ProjectDashboard({ user, onLogout }) {
   const [projects, setProjects] = useState([])
@@ -10,6 +11,14 @@ export default function ProjectDashboard({ user, onLogout }) {
   const [employeeOptionsOpen, setEmployeeOptionsOpen] = useState(false)
   const [editingProject, setEditingProject] = useState(null)
   const [deleteProjectTarget, setDeleteProjectTarget] = useState(null)
+  const [managerMemberIds, setManagerMemberIds] = useState([])
+  const [profileOpen, setProfileOpen] = useState(false)
+  const [profileProjects, setProfileProjects] = useState([])
+  const [overviewProject, setOverviewProject] = useState('all')
+  const [overviewStats, setOverviewStats] = useState(null)
+  const [profileRole, setProfileRole] = useState(
+    () => sessionStorage.getItem('taskflow-profile-role') === 'manager' ? 'manager' : 'resource'
+  )
   const [form, setForm] = useState({
     name: '',
     description: '',
@@ -22,23 +31,78 @@ export default function ProjectDashboard({ user, onLogout }) {
 
   const load = useCallback(async () => {
     try {
-      setProjects(await api('/projects'))
-      if (user.role === 'project_manager') setEmployees(await api('/employees'))
+      const memberships = await api('/profile/projects')
+      setProfileProjects(memberships)
+      const managerProjects = memberships.filter(project => project.project_role === 'manager')
+      const storedRole = sessionStorage.getItem('taskflow-profile-role')
+      const nextRole = storedRole === 'manager' && managerProjects.length ? 'manager' : 'resource'
+      setProfileRole(nextRole)
+      sessionStorage.setItem('taskflow-profile-role', nextRole)
+      setProjects(await api(`/projects?role=${nextRole}`))
+      if (nextRole === 'manager') setEmployees(await api('/employees'))
     } catch (e) {
       setError(e.message)
     }
-  }, [user.role])
+  }, [user.role, profileRole])
 
   useEffect(() => {
     load()
   }, [load])
 
   useEffect(() => {
+    const path = overviewProject === 'all'
+      ? '/stats'
+      : `/stats?project_id=${overviewProject}`
+    api(path)
+      .then(setOverviewStats)
+      .catch(() => setOverviewStats(null))
+  }, [overviewProject])
+
+  const switchRole = role => {
+    if (role === 'manager' && !profileProjects.some(project => project.project_role === 'manager')) {
+      setError('You do not have a manager role in any project.')
+      setProfileOpen(false)
+      return
+    }
+    setProfileRole(role)
+    sessionStorage.setItem('taskflow-profile-role', role)
+    setCreating(false)
+    setEditingProject(null)
+    setEmployeeOptionsOpen(false)
+    setActiveProject(null)
+    window.history.replaceState({ view: 'projects' }, '', window.location.pathname)
+    setProfileOpen(false)
+  }
+
+  const initials = user.name.trim().split(/\s+/).slice(0, 2).map(part => part[0]?.toUpperCase()).join('')
+
+  useEffect(() => {
+    if (!profileOpen) return
+    const close = event => {
+      if (!event.target.closest('.profile-menu')) setProfileOpen(false)
+    }
+    const escape = event => {
+      if (event.key === 'Escape') setProfileOpen(false)
+    }
+    document.addEventListener('mousedown', close)
+    document.addEventListener('keydown', escape)
+    return () => {
+      document.removeEventListener('mousedown', close)
+      document.removeEventListener('keydown', escape)
+    }
+  }, [profileOpen])
+
+  useEffect(() => {
     const params = new URLSearchParams(window.location.search)
     const projectId = params.get('project')
     if (projectId) {
       api(`/projects/${projectId}`)
-        .then(setActiveProject)
+        .then(detail => setActiveProject({
+          ...detail,
+          current_role: detail.members?.some(member => member.id === user.id && member.project_role === 'manager')
+            ? 'manager'
+            : 'resource'
+        }))
         .catch(() => {
           setActiveProject(null)
           window.history.replaceState({ view: 'projects' }, '', window.location.pathname)
@@ -51,11 +115,18 @@ export default function ProjectDashboard({ user, onLogout }) {
         setActiveProject(null)
         return
       }
-      api(`/projects/${id}`).then(setActiveProject).catch(() => setActiveProject(null))
+      api(`/projects/${id}`)
+        .then(detail => setActiveProject({
+          ...detail,
+          current_role: detail.members?.some(member => member.id === user.id && member.project_role === 'manager')
+            ? 'manager'
+            : 'resource'
+        }))
+        .catch(() => setActiveProject(null))
     }
     window.addEventListener('popstate', onPopState)
     return () => window.removeEventListener('popstate', onPopState)
-  }, [])
+  }, [profileRole])
 
   const showProjects = () => {
     setActiveProject(null)
@@ -74,7 +145,12 @@ export default function ProjectDashboard({ user, onLogout }) {
   const openProject = async project => {
     try {
       const detail = await api(`/projects/${project.id}`)
-      setActiveProject(detail)
+      setActiveProject({
+        ...detail,
+        current_role: detail.members?.some(member => member.id === user.id && member.project_role === 'manager')
+          ? 'manager'
+          : 'resource'
+      })
       window.history.pushState({ view: 'project', projectId: detail.id }, '', `${window.location.pathname}?project=${detail.id}`)
     } catch (e) {
       setError(e.message)
@@ -94,6 +170,13 @@ export default function ProjectDashboard({ user, onLogout }) {
         due_date: form.due_date || null
         }
       )
+      if (editingProject) {
+        await Promise.all(form.member_ids.map(memberId =>
+          api(`/projects/${project.id}/members/${memberId}`, 'PATCH', {
+            role: managerMemberIds.includes(memberId) ? 'manager' : 'resource'
+          })
+        ))
+      }
       setCreating(false)
       setEditingProject(null)
       await load()
@@ -112,6 +195,9 @@ export default function ProjectDashboard({ user, onLogout }) {
       due_date: project.due_date || '',
       member_ids: (project.members || []).filter(member => member.id !== user.id).map(member => member.id)
     })
+    setManagerMemberIds((project.members || []).filter(member =>
+      member.id !== user.id && member.project_role === 'manager'
+    ).map(member => member.id))
     setCreating(true)
   }
 
@@ -127,26 +213,65 @@ export default function ProjectDashboard({ user, onLogout }) {
   }
 
   if (activeProject) {
-    return <Dashboard user={user} project={activeProject} onLogout={onLogout} onBackToProjects={showProjects} />
+    return <Dashboard
+      user={user}
+      project={activeProject}
+      projectRole={activeProject.current_role}
+      onLogout={onLogout}
+      onBackToProjects={showProjects}
+      onOpenProfile={() => {
+        setActiveProject(null)
+        setProfileOpen(true)
+        window.history.replaceState({ view: 'projects' }, '', window.location.pathname)
+      }}
+    />
   }
 
   return (
     <>
       <div className="topbar">
         <b className="brand">TaskFlow</b>
-        <span className="topbar-user">{user.role === 'project_manager' ? 'Project Manager' : 'Employee'} workspace</span>
-        <button type="button" onClick={onLogout}>Logout</button>
+        <div className="profile-menu">
+          <button type="button" className="profile-trigger" aria-label={`${user.name}, ${profileRole}`} onClick={() => setProfileOpen(value => !value)}>
+            <span className="profile-avatar">{initials}</span>
+            <span className="profile-trigger-label">{profileRole === 'manager' ? 'Manager' : 'Resource'} ▾</span>
+          </button>
+          {profileOpen && (
+            <div className="profile-dropdown">
+              <b>Switch profile</b>
+              <button type="button" className={profileRole === 'resource' ? 'active-profile' : ''} onClick={() => switchRole('resource')}>
+                <span>Resource</span>
+              </button>
+              <button
+                type="button"
+                className={profileRole === 'manager' ? 'active-profile' : ''}
+                disabled={!profileProjects.some(project => project.project_role === 'manager')}
+                onClick={() => switchRole('manager')}
+              >
+                <span>Manager</span>
+              </button>
+              <small>
+                {profileProjects.filter(project => project.project_role === 'manager').length
+                  ? 'Manager access is available in selected projects.'
+                  : 'No project manager roles are assigned.'}
+              </small>
+              <button type="button" onClick={onLogout}><span>Logout</span></button>
+            </div>
+          )}
+        </div>
       </div>
       <main>
         <header>
           <h1>Welcome, <em>{user.name}</em></h1>
-          {user.role === 'project_manager' && (
-            <button className="outline" onClick={() => {
-              setEditingProject(null)
-              setCreating(value => !value)
-            }}>
-              {creating ? 'Close' : 'Create new project'}
-            </button>
+          {profileRole === 'manager' && (
+            <div className="project-page-actions">
+              <button className="outline" onClick={() => {
+                setEditingProject(null)
+                setCreating(value => !value)
+              }}>
+                {creating ? 'Close' : 'Create new project'}
+              </button>
+            </div>
           )}
         </header>
 
@@ -171,10 +296,26 @@ export default function ProjectDashboard({ user, onLogout }) {
                 {employeeOptionsOpen && (
                   <div className="employee-select-options">
                     {employees.length ? employees.map(employee => (
-                      <label key={employee.id} className="assignee-option">
-                        <input type="checkbox" checked={form.member_ids.includes(employee.id)} onChange={() => toggleMember(employee.id)} />
-                        {employee.name}
-                      </label>
+                      <div key={employee.id} className="employee-option-row">
+                        <label className="assignee-option">
+                          <input type="checkbox" checked={form.member_ids.includes(employee.id)} onChange={() => toggleMember(employee.id)} />
+                          {employee.name}
+                        </label>
+                        {editingProject && form.member_ids.includes(employee.id) && (
+                          <select
+                            aria-label={`Role for ${employee.name}`}
+                            value={managerMemberIds.includes(employee.id) ? 'manager' : 'resource'}
+                            onChange={e => setManagerMemberIds(previous =>
+                              e.target.value === 'manager'
+                                ? [...previous.filter(id => id !== employee.id), employee.id]
+                                : previous.filter(id => id !== employee.id)
+                            )}
+                          >
+                            <option value="resource">Resource</option>
+                            <option value="manager">Manager</option>
+                          </select>
+                        )}
+                      </div>
                     )) : <p>No signed-up employees available.</p>}
                     <button type="button" className="submit" onClick={() => setEmployeeOptionsOpen(false)}>Done</button>
                   </div>
@@ -192,6 +333,19 @@ export default function ProjectDashboard({ user, onLogout }) {
         )}
 
         {error && <p className="error" role="alert">{error}</p>}
+        <section className="project-overview">
+          <div className="project-overview-filter">
+            <label>Project overview
+              <select value={overviewProject} onChange={e => setOverviewProject(e.target.value)}>
+                <option value="all">All projects</option>
+                {projects.map(project => (
+                  <option key={project.id} value={project.id}>{project.name}</option>
+                ))}
+              </select>
+            </label>
+          </div>
+          {overviewStats && <StatusChart stats={overviewStats} />}
+        </section>
         <section className="project-grid" aria-label="Projects">
           {projects.map(project => (
             <article key={project.id} className="project-card">
@@ -200,7 +354,7 @@ export default function ProjectDashboard({ user, onLogout }) {
                 <p>{project.description || 'No description provided.'}</p>
                 <span>{project.client || 'Internal project'} · {project.task_count ?? 0} tasks</span>
               </button>
-              {user.role === 'project_manager' && (
+              {profileRole === 'manager' && (
                 <div className="project-card-actions">
                   <button type="button" className="icon-button" aria-label={`Edit ${project.name}`} title="Edit" onClick={() => editProject(project)}>✎</button>
                   <button type="button" className="icon-button delete-icon" aria-label={`Delete ${project.name}`} title="Delete" onClick={() => setDeleteProjectTarget(project)}>🗑</button>
@@ -208,7 +362,7 @@ export default function ProjectDashboard({ user, onLogout }) {
               )}
             </article>
           ))}
-          {!projects.length && <p>{user.role === 'project_manager' ? 'Create your first project to get started.' : 'You are not currently assigned to a project.'}</p>}
+          {!projects.length && <p>{profileRole === 'manager' ? 'Create your first project to get started.' : 'You are not currently assigned to a project.'}</p>}
         </section>
         {deleteProjectTarget && (
           <div className="modal-backdrop" role="presentation">

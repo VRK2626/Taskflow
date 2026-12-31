@@ -73,6 +73,8 @@ main.landing-loader {
   gap: 20px;
   height: 56px;
   padding: 0 20px;
+  position: relative;
+  z-index: 100;
 }
 
 .brand {
@@ -773,6 +775,135 @@ select.st:focus {
   font-size: 0.9rem;
 }
 
+.dashboard-controls {
+  display: flex;
+  align-items: end;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0 0 18px;
+}
+
+.dashboard-controls label {
+  min-width: 240px;
+  margin: 0;
+}
+
+.profile-menu {
+  position: relative;
+  margin-left: auto;
+}
+
+.profile-trigger {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #fff;
+  background: #333;
+  border: 1px solid #555;
+  border-radius: 18px;
+  padding: 6px 14px;
+}
+
+.profile-avatar {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  color: #fff;
+  background: #1d4f9f;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+}
+
+.profile-trigger-label {
+  font-size: 0.85rem;
+}
+
+.dashboard-profile-trigger {
+  display: grid;
+  place-items: center;
+  margin-left: auto;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.dashboard-profile-trigger:hover {
+  background: transparent;
+}
+
+.profile-dropdown {
+  position: fixed;
+  z-index: 1001;
+  top: 64px;
+  right: 20px;
+  width: 240px;
+  display: grid;
+  gap: 6px;
+  padding: 12px;
+  color: #222;
+  background: #fff;
+  border: 1px solid #ddd;
+  border-radius: 8px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
+}
+
+.topbar .profile-dropdown button {
+  width: 100%;
+  min-height: 40px;
+  display: block;
+  text-align: left;
+  border-radius: 6px;
+  padding: 8px 12px;
+  font: inherit;
+  font-size: 14px;
+  line-height: 22px;
+  color: #222;
+  background: #fff;
+  border: 1px solid #ddd;
+  opacity: 1;
+}
+
+.topbar .profile-dropdown button.active-profile {
+  color: #fff;
+  background: #1d4f9f;
+  border-color: #1d4f9f;
+}
+
+.topbar .profile-dropdown button:disabled {
+  color: #888;
+  background: #eee;
+  cursor: not-allowed;
+  opacity: 1;
+}
+
+.topbar .profile-dropdown button span {
+  display: inline;
+  color: inherit;
+  font: inherit;
+  line-height: inherit;
+}
+
+.profile-dropdown small {
+  color: #666;
+}
+
+.profile-dropdown {
+  overflow: visible;
+}
+
+@media (max-width: 650px) {
+  .dashboard-controls {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .dashboard-controls label {
+    min-width: 0;
+  }
+}
+
 .topbar button {
   background: none;
   color: #fff;
@@ -904,6 +1035,27 @@ select.st:focus {
   gap: 12px 20px;
 }
 
+.project-page-actions {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.project-overview {
+  margin: 0 0 24px;
+}
+
+.project-overview-filter {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: 12px;
+}
+
+.project-overview-filter label {
+  min-width: 280px;
+  margin: 0;
+}
+
 .project-form h2,
 .project-form .project-date-fields,
 .project-form .assignee-field,
@@ -952,6 +1104,18 @@ select.st:focus {
 
 .employee-select-options .submit {
   justify-self: end;
+}
+
+.employee-option-row {
+  display: grid;
+  grid-template-columns: 1fr 110px;
+  align-items: center;
+  gap: 8px;
+}
+
+.employee-option-row select {
+  padding: 5px 8px;
+  font-size: 0.85rem;
 }
 
 @media (max-width: 650px) {

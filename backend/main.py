@@ -38,7 +38,13 @@ def ensure_schema():
         with con:
             con.execute("""CREATE TABLE IF NOT EXISTS users(
               id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT UNIQUE NOT NULL,
-              password TEXT NOT NULL, name TEXT NOT NULL, role TEXT NOT NULL CHECK(role IN ('project_manager','employee')))""")
+              password TEXT NOT NULL, name TEXT NOT NULL,
+              role TEXT NOT NULL CHECK(role IN ('project_manager','employee')),
+              is_signed_up INTEGER NOT NULL DEFAULT 0)""")
+            try:
+                con.execute("ALTER TABLE users ADD COLUMN is_signed_up INTEGER NOT NULL DEFAULT 0")
+            except sqlite3.OperationalError:
+                pass
             con.execute("""CREATE TABLE IF NOT EXISTS project_members(
               user_id INTEGER NOT NULL UNIQUE REFERENCES users(id))""")
             con.execute("""CREATE TABLE IF NOT EXISTS projects(
@@ -49,7 +55,18 @@ def ensure_schema():
             con.execute("""CREATE TABLE IF NOT EXISTS project_memberships(
               project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
               user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+              role TEXT NOT NULL DEFAULT 'resource'
+                CHECK(role IN ('manager','resource')),
               PRIMARY KEY(project_id,user_id))""")
+            for column, definition in (
+                ("role", "TEXT NOT NULL DEFAULT 'resource'"),
+            ):
+                try:
+                    con.execute(f"ALTER TABLE project_memberships ADD COLUMN {column} {definition}")
+                except sqlite3.OperationalError:
+                    pass
+            con.execute("""UPDATE project_memberships SET role='manager'
+                WHERE user_id IN (SELECT id FROM users WHERE role='project_manager')""")
             con.execute("""CREATE TABLE IF NOT EXISTS comments(
               id INTEGER PRIMARY KEY AUTOINCREMENT, task_id INTEGER NOT NULL,
               author TEXT NOT NULL, author_id INTEGER, text TEXT NOT NULL,
@@ -69,6 +86,9 @@ def ensure_schema():
                 ON CONFLICT(username) DO UPDATE SET password=excluded.password,
                 name=excluded.name, role=excluded.role""",
                 ("pm", "pm123", "Project Manager", "project_manager"))
+            con.execute("""UPDATE users SET is_signed_up=1
+                WHERE role='employee'
+                AND username NOT IN ('santosh','sathisha','apoorvi','vishwas','arvind','charles','asha','ravi','meera')""")
     finally:
         con.close()
 
@@ -136,7 +156,7 @@ def validate_task(data, old=None):
         if parsed > today:
             raise HTTPException(422, "Completed tasks cannot have a future due date.")
 
-def current_user(x_user_id: Optional[str] = Header(None)):
+def current_user(x_user_id: Optional[str] = Header(None), x_profile_role: Optional[str] = Header(None)):
     if not x_user_id:
         return {"id": 1, "name": "Project Manager", "role": "project_manager"}
     try:
@@ -146,7 +166,17 @@ def current_user(x_user_id: Optional[str] = Header(None)):
     rows = query("SELECT id,name,role FROM users WHERE id=?", (user_id,))[0]
     if not rows:
         raise HTTPException(401, "Invalid user")
-    return rows[0]
+    user = rows[0]
+    user["profile_role"] = x_profile_role if x_profile_role in ("manager", "resource") else "resource"
+    return user
+
+def require_project_manager(project_id: int, user):
+    if not project_id:
+        raise HTTPException(403, "A project is required")
+    rows = query("""SELECT role FROM project_memberships
+        WHERE project_id=? AND user_id=?""", (project_id, user["id"]))[0]
+    if not rows or rows[0]["role"] != "manager":
+        raise HTTPException(403, "Manager access is required for this project")
 
 def validate_assignees(names):
     if not names:
@@ -185,7 +215,7 @@ class SignupIn(BaseModel):
     username: str = Field(min_length=3, max_length=60)
     password: str = Field(min_length=6, max_length=128)
     name: str = Field(min_length=1, max_length=60)
-    role: Literal["project_manager", "employee"]
+    role: Literal["project_manager", "employee"] = "employee"
 
 class LoginIn(BaseModel):
     username: str
@@ -200,6 +230,9 @@ class ProjectIn(BaseModel):
     due_date: Optional[date] = None
     member_ids: list[int] = Field(default_factory=list)
 
+class MembershipRoleIn(BaseModel):
+    role: Literal["manager", "resource"]
+
 def find(task_id: int):
     rows, _ = query("SELECT * FROM tasks WHERE id=?", (task_id,))
     if not rows:
@@ -209,18 +242,19 @@ def find(task_id: int):
 @app.post("/api/signup", status_code=201)
 def signup(body: SignupIn):
     try:
-        _, user_id = query("INSERT INTO users(username,password,name,role) VALUES(?,?,?,?)",
-                           (body.username, body.password, body.name, body.role))
+        _, user_id = query("INSERT INTO users(username,password,name,role,is_signed_up) VALUES(?,?,?,?,?)",
+                           (body.username, body.password, body.name, "employee", 1))
     except sqlite3.IntegrityError:
         raise HTTPException(409, "Username already exists")
     query("INSERT OR IGNORE INTO project_members(user_id) VALUES(?)", (user_id,))
-    return {"id": user_id, "name": body.name, "role": body.role}
+    return {"id": user_id, "name": body.name, "role": "employee"}
 
 @app.post("/api/projects", status_code=201)
-def create_project(body: ProjectIn, x_user_id: Optional[str] = Header(None)):
+def create_project(body: ProjectIn, x_user_id: Optional[str] = Header(None),
+                   x_profile_role: Optional[str] = Header(None)):
     user = current_user(x_user_id)
-    if user["role"] != "project_manager":
-        raise HTTPException(403, "Only Project Managers can create projects")
+    if x_profile_role != "manager":
+        raise HTTPException(403, "Switch to Manager profile to create a project")
     if body.start_date and body.due_date and body.due_date < body.start_date:
         raise HTTPException(422, "Project due date cannot be before start date")
     for member_id in body.member_ids:
@@ -232,23 +266,47 @@ def create_project(body: ProjectIn, x_user_id: Optional[str] = Header(None)):
     data.update(manager_id=user["id"], created_at=timestamp, updated_at=timestamp)
     _, project_id = query(f"INSERT INTO projects({','.join(data)}) VALUES({','.join('?' * len(data))})",
                           list(data.values()))
-    query("INSERT OR IGNORE INTO project_memberships(project_id,user_id) VALUES(?,?)",
-          (project_id, user["id"]))
+    query("INSERT OR IGNORE INTO project_memberships(project_id,user_id,role) VALUES(?,?,?)",
+          (project_id, user["id"], "manager"))
     for member_id in body.member_ids:
-        query("INSERT OR IGNORE INTO project_memberships(project_id,user_id) VALUES(?,?)",
-              (project_id, member_id))
+        query("INSERT OR IGNORE INTO project_memberships(project_id,user_id,role) VALUES(?,?,?)",
+              (project_id, member_id, "resource"))
     return project_detail(project_id)
 
 @app.get("/api/projects")
-def list_projects(x_user_id: Optional[str] = Header(None)):
+def list_projects(x_user_id: Optional[str] = Header(None), role: Optional[Literal["manager", "resource"]] = None):
     user = current_user(x_user_id)
-    if user["role"] == "project_manager":
-        rows = query("SELECT * FROM projects WHERE manager_id=? ORDER BY id DESC", (user["id"],))[0]
-    else:
-        rows = query("""SELECT projects.* FROM projects
-            JOIN project_memberships ON project_memberships.project_id=projects.id
-            WHERE project_memberships.user_id=? ORDER BY projects.id DESC""", (user["id"],))[0]
+    where_role = " AND project_memberships.role=?" if role else ""
+    args = [user["id"]]
+    if role:
+        args.append(role)
+    rows = query("""SELECT projects.*, project_memberships.role AS project_role FROM projects
+        JOIN project_memberships ON project_memberships.project_id=projects.id
+        WHERE project_memberships.user_id=?""" + where_role + " ORDER BY projects.id DESC", args)[0]
     return rows
+
+@app.get("/api/profile/projects")
+def profile_projects(x_user_id: Optional[str] = Header(None)):
+    user = current_user(x_user_id)
+    rows = query("""SELECT projects.id,projects.name,projects.client,
+        project_memberships.role AS project_role
+        FROM projects JOIN project_memberships
+        ON project_memberships.project_id=projects.id
+        WHERE project_memberships.user_id=? ORDER BY projects.name""", (user["id"],))[0]
+    return rows
+
+@app.patch("/api/projects/{project_id}/members/{member_id}")
+def set_project_member_role(project_id: int, member_id: int, body: MembershipRoleIn,
+                            x_user_id: Optional[str] = Header(None),
+                            x_profile_role: Optional[str] = Header(None)):
+    user = current_user(x_user_id)
+    manager = query("""SELECT 1 FROM project_memberships
+        WHERE project_id=? AND user_id=? AND role='manager'""", (project_id, user["id"]))[0]
+    if not manager or x_profile_role != "manager":
+        raise HTTPException(403, "Only Project Managers for this project can change member roles")
+    query("UPDATE project_memberships SET role=? WHERE project_id=? AND user_id=?",
+          (body.role, project_id, member_id))
+    return project_detail(project_id)
 
 def project_detail(project_id):
     rows = query("SELECT * FROM projects WHERE id=?", (project_id,))[0]
@@ -258,6 +316,11 @@ def project_detail(project_id):
     members = query("""SELECT users.id,users.name,users.username FROM users
         JOIN project_memberships ON project_memberships.user_id=users.id
         WHERE project_memberships.project_id=? ORDER BY users.name""", (project_id,))[0]
+    roles = query("""SELECT user_id,role FROM project_memberships
+        WHERE project_id=?""", (project_id,))[0]
+    role_by_user = {r["user_id"]: r["role"] for r in roles}
+    for member in members:
+        member["project_role"] = role_by_user.get(member["id"], "resource")
     project["members"] = members
     project["task_count"] = query("SELECT COUNT(*) AS count FROM tasks WHERE project_id=?", (project_id,))[0][0]["count"]
     return project
@@ -267,17 +330,20 @@ def get_project(project_id: int, x_user_id: Optional[str] = Header(None)):
     user = current_user(x_user_id)
     rows = query("""SELECT 1 FROM project_memberships
         WHERE project_id=? AND user_id=?""", (project_id, user["id"]))[0]
-    if user["role"] != "project_manager" and not rows:
+    if not rows:
         raise HTTPException(403, "You are not a member of this project")
     return project_detail(project_id)
 
 @app.patch("/api/projects/{project_id}")
-def update_project(project_id: int, body: ProjectIn, x_user_id: Optional[str] = Header(None)):
+def update_project(project_id: int, body: ProjectIn, x_user_id: Optional[str] = Header(None),
+                   x_profile_role: Optional[str] = Header(None)):
     user = current_user(x_user_id)
     rows = query("SELECT manager_id FROM projects WHERE id=?", (project_id,))[0]
     if not rows:
         raise HTTPException(404, "Project not found")
-    if user["role"] != "project_manager" or rows[0]["manager_id"] != user["id"]:
+    manager = query("""SELECT 1 FROM project_memberships
+        WHERE project_id=? AND user_id=? AND role='manager'""", (project_id, user["id"]))[0]
+    if not manager or x_profile_role != "manager":
         raise HTTPException(403, "Only the owning Project Manager can edit this project")
     if body.start_date and body.due_date and body.due_date < body.start_date:
         raise HTTPException(422, "Project due date cannot be before start date")
@@ -289,21 +355,24 @@ def update_project(project_id: int, body: ProjectIn, x_user_id: Optional[str] = 
     data["updated_at"] = now()
     query(f"UPDATE projects SET {','.join(k + '=?' for k in data)} WHERE id=?",
           [*data.values(), project_id])
-    query("DELETE FROM project_memberships WHERE project_id=?", (project_id,))
-    query("INSERT OR IGNORE INTO project_memberships(project_id,user_id) VALUES(?,?)",
-          (project_id, user["id"]))
+    query("DELETE FROM project_memberships WHERE project_id=? AND role='resource'", (project_id,))
+    query("INSERT OR IGNORE INTO project_memberships(project_id,user_id,role) VALUES(?,?,?)",
+          (project_id, user["id"], "manager"))
     for member_id in body.member_ids:
-        query("INSERT OR IGNORE INTO project_memberships(project_id,user_id) VALUES(?,?)",
-              (project_id, member_id))
+        query("INSERT OR IGNORE INTO project_memberships(project_id,user_id,role) VALUES(?,?,?)",
+              (project_id, member_id, "resource"))
     return project_detail(project_id)
 
 @app.delete("/api/projects/{project_id}", status_code=204)
-def delete_project(project_id: int, x_user_id: Optional[str] = Header(None)):
+def delete_project(project_id: int, x_user_id: Optional[str] = Header(None),
+                   x_profile_role: Optional[str] = Header(None)):
     user = current_user(x_user_id)
     rows = query("SELECT manager_id FROM projects WHERE id=?", (project_id,))[0]
     if not rows:
         raise HTTPException(404, "Project not found")
-    if user["role"] != "project_manager" or rows[0]["manager_id"] != user["id"]:
+    manager = query("""SELECT 1 FROM project_memberships
+        WHERE project_id=? AND user_id=? AND role='manager'""", (project_id, user["id"]))[0]
+    if not manager or x_profile_role != "manager":
         raise HTTPException(403, "Only the owning Project Manager can delete this project")
     query("DELETE FROM comments WHERE task_id IN (SELECT id FROM tasks WHERE project_id=?)",
           (project_id,))
@@ -314,21 +383,20 @@ def delete_project(project_id: int, x_user_id: Optional[str] = Header(None)):
 
 @app.get("/api/employees")
 def employees(x_user_id: Optional[str] = Header(None)):
-    user = current_user(x_user_id)
-    if user["role"] != "project_manager":
-        raise HTTPException(403, "Only Project Managers can list employees")
+    current_user(x_user_id)
     return query("""SELECT id,name,username FROM users
-        WHERE role='employee'
-        AND username != 'santosh'
-        AND username NOT IN ('sathisha','apoorvi','vishwas','arvind','charles','asha','ravi','meera')
+        WHERE role='employee' AND is_signed_up=1
         ORDER BY name""")[0]
 
 @app.get("/api/tasks")
 def list_tasks(search: str = "", status: Optional[Status] = None,
                priority: Optional[Priority] = None, assignee: str = "", project_id: Optional[int] = None,
                x_user_id: Optional[str] = Header(None)):
+    user = current_user(x_user_id)
+    allowed = query("""SELECT project_id FROM project_memberships WHERE user_id=?""",
+                    (user["id"],))[0]
+    allowed_ids = [row["project_id"] for row in allowed]
     if project_id:
-        user = current_user(x_user_id)
         membership = query("SELECT 1 FROM project_memberships WHERE project_id=? AND user_id=?",
                            (project_id, user["id"]))[0]
         if user["role"] != "project_manager" and not membership:
@@ -349,14 +417,30 @@ def list_tasks(search: str = "", status: Optional[Status] = None,
     if project_id:
         where.append("project_id=?")
         args.append(project_id)
+    elif allowed_ids:
+        placeholders = ",".join("?" for _ in allowed_ids)
+        where.append(f"project_id IN ({placeholders})")
+        args.extend(allowed_ids)
+    else:
+        where.append("0")
     rows = query(f"SELECT tasks.*, (SELECT COUNT(*) FROM comments WHERE task_id=tasks.id) AS comment_count, (SELECT text FROM comments WHERE task_id=tasks.id ORDER BY id DESC LIMIT 1) AS latest_update "
                  f"FROM tasks WHERE {' AND '.join(where)} ORDER BY id DESC", args)[0]
     return [task_out(r) for r in rows]
 
 @app.get("/api/stats")
-def stats(project_id: Optional[int] = None):
-    tasks = query("SELECT * FROM tasks WHERE project_id=?",
-                  (project_id,))[0] if project_id else query("SELECT * FROM tasks")[0]
+def stats(project_id: Optional[int] = None, x_user_id: Optional[str] = Header(None)):
+    user = current_user(x_user_id)
+    allowed = query("SELECT project_id FROM project_memberships WHERE user_id=?", (user["id"],))[0]
+    allowed_ids = [row["project_id"] for row in allowed]
+    if project_id:
+        if project_id not in allowed_ids:
+            raise HTTPException(403, "You are not a member of this project")
+        tasks = query("SELECT * FROM tasks WHERE project_id=?", (project_id,))[0]
+    elif allowed_ids:
+        placeholders = ",".join("?" for _ in allowed_ids)
+        tasks = query(f"SELECT * FROM tasks WHERE project_id IN ({placeholders})", allowed_ids)[0]
+    else:
+        tasks = []
     today = date.today().isoformat()
     out = {
         s: sum(t["status"] == db_status(s) for t in tasks)
@@ -380,7 +464,9 @@ def get_task(task_id: int):
     return find(task_id)
 
 @app.post("/api/tasks", status_code=201)
-def create_task(task: TaskIn):
+def create_task(task: TaskIn, x_user_id: Optional[str] = Header(None), x_profile_role: Optional[str] = Header(None)):
+    user = current_user(x_user_id, x_profile_role)
+    require_project_manager(task.project_id, user)
     data = link(task.model_dump(mode="json"))
     validate_assignees(data.get("assignees", []))
     validate_project_members(data.get("project_id"), data.get("assignees", []))
@@ -391,8 +477,11 @@ def create_task(task: TaskIn):
     return find(new_id)
 
 @app.patch("/api/tasks/{task_id}")
-def update_task(task_id: int, patch: TaskPatch):
+def update_task(task_id: int, patch: TaskPatch, x_user_id: Optional[str] = Header(None),
+                x_profile_role: Optional[str] = Header(None)):
     old = find(task_id)
+    user = current_user(x_user_id, x_profile_role)
+    require_project_manager(old.get("project_id"), user)
     data = link(patch.model_dump(mode="json", exclude_unset=True))
     if not data:
         raise HTTPException(422, "No fields to update")
@@ -408,11 +497,11 @@ def update_task(task_id: int, patch: TaskPatch):
     return find(task_id)
 
 @app.delete("/api/tasks/{task_id}", status_code=204)
-def delete_task(task_id: int, x_user_id: Optional[str] = Header(None)):
-    user = current_user(x_user_id)
-    if user["role"] != "project_manager":
-        raise HTTPException(403, "Only Project Managers can delete tasks")
-    find(task_id)
+def delete_task(task_id: int, x_user_id: Optional[str] = Header(None),
+                x_profile_role: Optional[str] = Header(None)):
+    user = current_user(x_user_id, x_profile_role)
+    task = find(task_id)
+    require_project_manager(task.get("project_id"), user)
     query("DELETE FROM comments WHERE task_id=?", (task_id,))
     query("DELETE FROM tasks WHERE id=?", (task_id,))
     return Response(status_code=204)
@@ -437,9 +526,10 @@ def list_comments(task_id: int):
                     FROM comments WHERE task_id=? ORDER BY id DESC""", (task_id,))[0]
 
 @app.post("/api/tasks/{task_id}/comments", status_code=201)
-def add_comment(task_id: int, body: CommentIn, x_user_id: Optional[str] = Header(None)):
+def add_comment(task_id: int, body: CommentIn, x_user_id: Optional[str] = Header(None),
+                x_profile_role: Optional[str] = Header(None)):
     find(task_id)
-    user = current_user(x_user_id)
+    user = current_user(x_user_id, x_profile_role)
     author = user["name"]
     author_id = user["id"]
     if not x_user_id and body.author:
@@ -452,15 +542,19 @@ def add_comment(task_id: int, body: CommentIn, x_user_id: Optional[str] = Header
                     FROM comments WHERE id=?""", (cid,))[0][0]
 
 @app.patch("/api/tasks/{task_id}/comments/{comment_id}")
-def edit_comment(task_id: int, comment_id: int, body: CommentEditIn, x_user_id: Optional[str] = Header(None)):
-    find(task_id)
-    user = current_user(x_user_id)
+def edit_comment(task_id: int, comment_id: int, body: CommentEditIn, x_user_id: Optional[str] = Header(None),
+                 x_profile_role: Optional[str] = Header(None)):
+    task = find(task_id)
+    user = current_user(x_user_id, x_profile_role)
     rows = query("SELECT * FROM comments WHERE id=? AND task_id=?", (comment_id, task_id))[0]
     if not rows:
         raise HTTPException(404, "Comment not found")
     if rows[0]["deleted_at"]:
         raise HTTPException(409, "Deleted comments cannot be edited")
-    if user["role"] != "project_manager" and rows[0]["author_id"] != user["id"]:
+    project_manager = query("""SELECT 1 FROM project_memberships
+        WHERE project_id=? AND user_id=? AND role='manager'""",
+        (task.get("project_id"), user["id"]))[0]
+    if not project_manager and rows[0]["author_id"] != user["id"]:
         raise HTTPException(403, "You can edit only your own comments")
     timestamp = now()
     query("UPDATE comments SET text=?,updated_at=? WHERE id=?", (body.text, timestamp, comment_id))
@@ -468,13 +562,17 @@ def edit_comment(task_id: int, comment_id: int, body: CommentEditIn, x_user_id: 
                     FROM comments WHERE id=?""", (comment_id,))[0][0]
 
 @app.delete("/api/tasks/{task_id}/comments/{comment_id}")
-def delete_comment(task_id: int, comment_id: int, x_user_id: Optional[str] = Header(None)):
-    find(task_id)
-    user = current_user(x_user_id)
+def delete_comment(task_id: int, comment_id: int, x_user_id: Optional[str] = Header(None),
+                   x_profile_role: Optional[str] = Header(None)):
+    task = find(task_id)
+    user = current_user(x_user_id, x_profile_role)
     rows = query("SELECT * FROM comments WHERE id=? AND task_id=?", (comment_id, task_id))[0]
     if not rows:
         raise HTTPException(404, "Comment not found")
-    if user["role"] != "project_manager" and rows[0]["author_id"] != user["id"]:
+    project_manager = query("""SELECT 1 FROM project_memberships
+        WHERE project_id=? AND user_id=? AND role='manager'""",
+        (task.get("project_id"), user["id"]))[0]
+    if not project_manager and rows[0]["author_id"] != user["id"]:
         raise HTTPException(403, "You can delete only your own comments")
     timestamp = now()
     query("UPDATE comments SET deleted_at=?,deleted_text=text WHERE id=?", (timestamp, comment_id))
