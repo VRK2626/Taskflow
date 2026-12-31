@@ -5,7 +5,7 @@ export const STATUS = {
   in_progress: 'In progress',
   ready_to_deploy: 'Ready to deploy',
   on_hold: 'On hold',
-  done: 'Done'
+  completed: 'Completed'
 }
 
 export const PRIORITY = {
@@ -48,3 +48,20 @@ export const today = () => {
   const offset = date.getTimezoneOffset() * 60 * 1000
   return new Date(date.getTime() - offset).toISOString().slice(0, 10)
 }
+
+export const formatDate = value => {
+  if (!value) return '-'
+  const [year, month, day] = value.slice(0, 10).split('-')
+  return `${day}/${month}/${year}`
+}
+
+export const formatTimestamp = value =>
+  value
+    ? new Date(value).toLocaleString('en-GB', {
+        day: '2-digit',
+        month: '2-digit',
+        year: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit'
+      })
+    : '-'

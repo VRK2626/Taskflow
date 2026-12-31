@@ -1,7 +1,15 @@
 export async function api(path, method = 'GET', body) {
+  const userId = sessionStorage.getItem('taskflow-user-id')
   let res
   try {
-    res = await fetch('/api' + path, { method, headers: body && { 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) })
+    res = await fetch('/api' + path, {
+      method,
+      headers: {
+        ...(body ? { 'Content-Type': 'application/json' } : {}),
+        ...(userId ? { 'X-User-ID': userId } : {})
+      },
+      body: body && JSON.stringify(body)
+    })
   } catch { throw new Error('Cannot reach the server. Check that the backend is running.') }
   if (res.status === 204) return null
   const data = await res.json().catch(() => null)

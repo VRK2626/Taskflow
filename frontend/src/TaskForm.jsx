@@ -1,70 +1,64 @@
 import React, { useState } from 'react'
 import { api } from './api'
-import { ASSIGNEES, EMPTY, PRIORITY, STATUS, clampProgress, options, today } from './constants'
+import { EMPTY, PRIORITY, STATUS, clampProgress, options, today } from './constants'
 
-export default function TaskForm({ task, onSaved, onCancel }) {
+export default function TaskForm({ task, people, project, onSaved, onCancel }) {
   const [form, setForm] = useState(() => ({
     ...EMPTY,
     ...task,
-    assignee: (task.assignees || []).join(', '),
+    assignees: task.assignees || [],
     progress: task.progress ?? 0,
     due_date: task.due_date || ''
   }))
+  const [assigneeOpen, setAssigneeOpen] = useState(false)
+  const [assigneeDraft, setAssigneeDraft] = useState(form.assignees)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
-  const [customAssignee, setCustomAssignee] = useState('')
-  const [customAssignees, setCustomAssignees] = useState(() =>
-    (task.assignees || []).filter(name =>
-      !ASSIGNEES.some(predefined => predefined.toLowerCase() === name.toLowerCase())
-    )
-  )
-
-  const selectedAssignees = form.assignee.split(',').map(name => name.trim()).filter(Boolean)
-  const assigneeOptions = [...ASSIGNEES, ...customAssignees]
-
-  const toggleAssignee = name => {
-    const exists = selectedAssignees.some(selected => selected.toLowerCase() === name.toLowerCase())
-    const next = exists
-      ? selectedAssignees.filter(selected => selected.toLowerCase() !== name.toLowerCase())
-      : [...selectedAssignees, name]
-    setForm(prev => ({ ...prev, assignee: next.join(', ') }))
-  }
-
-  const addCustomAssignee = () => {
-    const name = customAssignee.trim()
-    if (!name) return
-    if (!assigneeOptions.some(option => option.toLowerCase() === name.toLowerCase())) {
-      setCustomAssignees(prev => [...prev, name])
-    }
-    if (!selectedAssignees.some(selected => selected.toLowerCase() === name.toLowerCase())) {
-      setForm(prev => ({ ...prev, assignee: [...selectedAssignees, name].join(', ') }))
-    }
-    setCustomAssignee('')
-  }
 
   const field = name => ({
     value: form[name],
     onChange: e => setForm(prev => ({ ...prev, [name]: e.target.value }))
   })
 
-  function changeProgress(value) {
-    setForm(prev => ({ ...prev, progress: value === '' ? '' : clampProgress(value) }))
+  const changeStatus = value => {
+    setForm(prev => ({
+      ...prev,
+      status: value,
+      progress: value === 'yet_to_start' ? 0 : value === 'in_progress' && Number(prev.progress) === 0 ? 1 : prev.progress
+    }))
+  }
+
+  const toggleAssignee = name => {
+    setAssigneeDraft(prev => prev.includes(name)
+      ? prev.filter(item => item !== name)
+      : [...prev, name])
   }
 
   async function save(e) {
     e.preventDefault()
     if (!form.title.trim()) return setError('Enter a title.')
-    if (form.progress === '' || Number(form.progress) < 0 || Number(form.progress) > 100) {
-      return setError('Progress must be between 0 and 100.')
+    if (form.status === 'yet_to_start' && Number(form.progress) !== 0) {
+      return setError('Yet to Start tasks must remain at 0% progress.')
     }
-    if (form.due_date && form.due_date < today()) return setError('Due date cannot be in the past.')
+    if (form.status === 'in_progress' && Number(form.progress) <= 0) {
+      return setError('In Progress tasks must have progress greater than 0%.')
+    }
+    if (form.due_date) {
+      if (form.status === 'yet_to_start' && form.due_date < today()) {
+        return setError('Yet to Start tasks cannot have a past due date.')
+      }
+      if (form.status === 'completed' && form.due_date > today()) {
+        return setError('Completed tasks cannot have a future due date.')
+      }
+    }
 
     setBusy(true)
     setError('')
     const payload = {
       title: form.title.trim(),
       description: form.description,
-      assignees: form.assignee.split(',').map(a => a.trim()).filter(Boolean),
+      project_id: project.id,
+      assignees: form.assignees,
       areas: form.areas || [],
       category: form.category || null,
       progress: Number(form.progress),
@@ -82,6 +76,12 @@ export default function TaskForm({ task, onSaved, onCancel }) {
     }
   }
 
+  const dateConstraint = form.status === 'yet_to_start'
+    ? { min: today() }
+    : form.status === 'completed'
+      ? { max: today() }
+      : {}
+
   return (
     <form className="panel" onSubmit={save} noValidate>
       <h2>{task.id ? 'Edit task' : 'New task'}</h2>
@@ -90,48 +90,69 @@ export default function TaskForm({ task, onSaved, onCancel }) {
 
       <fieldset className="assignee-field">
         <legend>Assignee</legend>
-        <div className="assignee-options">
-          {assigneeOptions.map(name => (
-            <label key={name} className="assignee-option">
-              <input
-                type="checkbox"
-                checked={selectedAssignees.some(selected => selected.toLowerCase() === name.toLowerCase())}
-                onChange={() => toggleAssignee(name)}
-              />
-              {name}
-            </label>
-          ))}
-        </div>
-        <div className="add-assignee">
-          <input
-            value={customAssignee}
-            maxLength="60"
-            placeholder="Add a new assignee"
-            onChange={e => setCustomAssignee(e.target.value)}
-            onKeyDown={e => {
-              if (e.key === 'Enter') {
-                e.preventDefault()
-                addCustomAssignee()
-              }
-            }}
-          />
-          <button type="button" onClick={addCustomAssignee}>Add</button>
-        </div>
+        <button type="button" className="outline" onClick={() => {
+          setAssigneeDraft(form.assignees)
+          setAssigneeOpen(true)
+        }}>
+          {form.assignees.length ? form.assignees.join(', ') : 'Select project members'}
+        </button>
+        {assigneeOpen && (
+          <div className="assignee-dropdown">
+            <div className="assignee-options">
+              {people.map(name => (
+                <label key={name} className="assignee-option">
+                  <input type="checkbox" checked={assigneeDraft.includes(name)} onChange={() => toggleAssignee(name)} />
+                  {name}
+                </label>
+              ))}
+            </div>
+            <div className="footer">
+              <button type="button" className="draft" onClick={() => setAssigneeOpen(false)}>Cancel</button>
+              <button type="button" className="submit" onClick={() => {
+                setForm(prev => ({ ...prev, assignees: assigneeDraft }))
+                setAssigneeOpen(false)
+              }}>OK</button>
+            </div>
+          </div>
+        )}
       </fieldset>
 
-      <label>Status<select className={`st ${form.status}`} {...field('status')}>{options(STATUS)}</select></label>
+      <label>Status<select className={`st ${form.status}`} value={form.status} onChange={e => changeStatus(e.target.value)}>{options(STATUS)}</select></label>
       <label>Priority<select {...field('priority')}>{options(PRIORITY)}</select></label>
 
       <div className="progress-field">
         <label htmlFor="task-progress">Progress percentage</label>
         <div className="progress-input-row">
-          <input id="task-progress" type="number" min="0" max="100" step="1" value={form.progress} onChange={e => changeProgress(e.target.value)} />
+          <input
+            id="task-progress"
+            type="number"
+            min={form.status === 'in_progress' ? 1 : 0}
+            max="100"
+            step="1"
+            value={form.progress}
+            disabled={form.status === 'yet_to_start'}
+            onChange={e => setForm(prev => ({ ...prev, progress: clampProgress(e.target.value) }))}
+          />
           <span>%</span>
         </div>
-        <input className="progress-slider" type="range" min="0" max="100" step="1" value={clampProgress(form.progress)} onChange={e => changeProgress(e.target.value)} aria-label="Adjust progress percentage" />
+        <input
+          className="progress-slider"
+          type="range"
+          min={form.status === 'in_progress' ? 1 : 0}
+          max="100"
+          step="1"
+          value={clampProgress(form.progress)}
+          disabled={form.status === 'yet_to_start'}
+          onChange={e => setForm(prev => ({ ...prev, progress: clampProgress(e.target.value) }))}
+          aria-label="Adjust progress percentage"
+        />
       </div>
 
-      <label>Due date<input type="date" min={today()} {...field('due_date')} /></label>
+      <label>Due date
+        <input type="date" value={form.due_date} onChange={e => setForm(prev => ({ ...prev, due_date: e.target.value }))} {...dateConstraint} />
+        {form.status === 'yet_to_start' && <small>Past dates are not allowed.</small>}
+        {form.status === 'completed' && <small>Future dates are not allowed.</small>}
+      </label>
       {error && <p className="error" role="alert">{error}</p>}
       <div className="footer">
         <button className="draft" type="button" onClick={onCancel}>Cancel</button>
